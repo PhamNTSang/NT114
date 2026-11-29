@@ -22,6 +22,10 @@ from ..spaces import N_ACTIONS, STATE_DIM, Action, encode_state
 log = logging.getLogger("live_env")
 
 
+def from_detection(metrics: dict, llm_s: float) -> dict:
+    return {**metrics, "mttr_s": float(metrics["mttr_s"]) + llm_s}
+
+
 class LiveK8sEnv(gym.Env):
     metadata = {"render_modes": []}
 
@@ -39,6 +43,7 @@ class LiveK8sEnv(gym.Env):
         self.observation_space = spaces.Box(0.0, 1.0, shape=(STATE_DIM,), dtype=np.float32)
         self.action_space = spaces.Discrete(N_ACTIONS)
         self.last_raw, self.last_view, self.last_obs = {}, None, None
+        self.tags: dict = {}        
 
     #  reset 
     def reset(self, *, seed=None, options=None):
@@ -50,7 +55,8 @@ class LiveK8sEnv(gym.Env):
         self.injector.cleanup_all()
         self.executor.restore_baseline()
         self._wait_steady()
-        self._record_baseline(steps=4)                                  
+        self._record_baseline(steps=4)
+        self._wait_quiet()
         duration = int(self.np_random.integers(120, 241))
         t_inject = self.injector.inject(self.scenario, self.target, self.episode_id, duration)
         self.ttd_s = self._wait_detection(timeout=180) - t_inject
@@ -61,8 +67,11 @@ class LiveK8sEnv(gym.Env):
         self.cooldown_until: dict = {}
         self.last_action_ts, self.last_action, self.high_err_steps = 0.0, Action.NO_OP, 0
         self.rca, self.rca_latency = self._diagnose()
+       
+        self.tracker.t_max_s = max(self.s.step_sec, self.s.t_max_sec - self.rca_latency)
         if self.store:
-            self.store.start(self.episode_id, {"scenario": self.scenario, "target": self.target})
+            self.store.start(self.episode_id, {"scenario": self.scenario, "target": self.target,
+                                               **self.tags})
         self.last_obs = self._observe()
         self._next_tick = time.time() + self.s.step_sec
         info = {"scenario": self.scenario, "target": self.target, "ttd_s": self.ttd_s,
@@ -80,13 +89,40 @@ class LiveK8sEnv(gym.Env):
                 return False
         return True
 
+    def _signals(self) -> list:
+        m = self.builder.metrics(self.target)
+        v = self.k8s.view(self.target)
+        out = []
+        if m["anomaly"] >= self.s.anomaly_threshold:
+            out.append(f"anomaly={m['anomaly']:.2f}")
+        if v.bad_pods > 0:
+            out.append(f"bad_pods={v.bad_pods}")
+        if not sla_ok(m["lat_p99"], m["err_rate"], self.s.slo_p99_ms, self.s.slo_err):
+            out.append(f"slo p99={m['lat_p99']:.0f} err={m['err_rate']:.3f}")
+        if self.use_forecast_detection and m["proactive_alert"] >= 1.0:
+            out.append("forecast_alert")
+        return out
+
     def _wait_steady(self, timeout: float = 600) -> None:
-        deadline, streak = time.time() + timeout, 0
+        
+        deadline, streak, why = time.time() + timeout, 0, []
         while time.time() < deadline and streak < 4:
-            streak = streak + 1 if self._healthy_now() else 0
+            why = self._signals()
+            streak = streak + 1 if self._healthy_now() and not why else 0
             time.sleep(self.s.step_sec)
         if streak < 4:
-            log.warning("Cluster chua on dinh sau %ss - van tiep tuc", timeout)
+            log.warning("Cluster chua on dinh sau %ss (%s) - van tiep tuc", timeout,
+                        ", ".join(why) or "p99/pod")
+
+    def _wait_quiet(self, timeout: float = 120) -> bool:
+        deadline, why = time.time() + timeout, self._signals()
+        while why and time.time() < deadline:
+            time.sleep(5)
+            why = self._signals()
+        if why:
+            log.warning("Van con tin hieu truoc khi tiem (%s) - TTD episode %s khong dang tin",
+                        ", ".join(why), self.episode_id)
+        return not why
 
     def _record_baseline(self, steps: int) -> None:
         rows = []
@@ -106,12 +142,7 @@ class LiveK8sEnv(gym.Env):
     def _wait_detection(self, timeout: float) -> float:
         deadline = time.time() + timeout
         while time.time() < deadline:
-            m = self.builder.metrics(self.target)
-            v = self.k8s.view(self.target)
-            detected = (m["anomaly"] >= self.s.anomaly_threshold or v.bad_pods > 0
-                        or not sla_ok(m["lat_p99"], m["err_rate"], self.s.slo_p99_ms, self.s.slo_err)
-                        or (self.use_forecast_detection and m["proactive_alert"] >= 1.0))
-            if detected:
+            if self._signals():
                 return time.time()
             time.sleep(5)
         return time.time()
@@ -193,7 +224,8 @@ class LiveK8sEnv(gym.Env):
                 "scenario": self.scenario, "target": self.target, "episode_id": self.episode_id,
                 "ttd_s": self.ttd_s, "rca_category": self.rca.category,
                 "rca_correct": self.rca.category == ROOT_CAUSE[self.scenario],
-                "rca_latency_s": self.rca_latency, **self.tracker.metrics()}
+                "rca_latency_s": self.rca_latency,
+                **from_detection(self.tracker.metrics(), self.rca_latency)}
             if self.store:
                 self.store.finish(success=self.tracker.recovered, **info["episode_metrics"])
             self.injector.cleanup_all()

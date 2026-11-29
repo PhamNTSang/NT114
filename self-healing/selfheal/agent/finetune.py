@@ -33,7 +33,12 @@ def ensure_baseline(model, evaluate=sim_score, path: str = "models/current.zip")
     return score
 
 
-def main(rounds: int, episodes_per_round: int, steps_per_episode: int = 20) -> None:
+def steps_per_round(episodes: int, steps_per_episode: int, n_steps: int) -> int:
+    return max(n_steps, (episodes * steps_per_episode) // n_steps * n_steps)
+
+
+
+def main(rounds: int, episodes_per_round: int, steps_per_episode: int = 11) -> None:
     rng = np.random.default_rng(0)
     live = build_live_env(llm=True)
     venv = DummyVecEnv([lambda: ActionMasker(live, mask_fn)])
@@ -41,9 +46,11 @@ def main(rounds: int, episodes_per_round: int, steps_per_episode: int = 20) -> N
                              custom_objects={"n_steps": 64, "batch_size": 32, "learning_rate": 1e-4})
     ensure_baseline(model)
     old = load_live_demos("data/experience")
+    n_new = steps_per_round(episodes_per_round, steps_per_episode, model.n_steps)
+    print(f"[finetune] {rounds} vong x {n_new} buoc (~{n_new / steps_per_episode:.0f} su co/vong)")
     for r in range(rounds):
-        n_new = episodes_per_round * steps_per_episode
-        model.learn(total_timesteps=n_new, reset_num_timesteps=False)          
+        live.tags = {"phase": "finetune", "round": r + 1}    
+        model.learn(total_timesteps=n_new, reset_num_timesteps=False)
         if old:
             bc_pretrain(model, sample_old(old, int(n_new * 3 / 7), rng), epochs=3, lr=1e-5,
                         verbose=False)                                          

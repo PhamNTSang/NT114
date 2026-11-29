@@ -40,3 +40,9 @@ def test_existing_registry_is_not_rescored(tmp_registry):
     called = []
     finetune.ensure_baseline(FakeModel(), evaluate=lambda p: called.append(p) or {})
     assert not called
+
+
+def test_round_has_planned_number_of_incidents():
+    assert finetune.steps_per_round(12, 11, 64) == 128
+    assert finetune.steps_per_round(1, 11, 64) == 64        
+    assert finetune.steps_per_round(8, 11, 64) == 64

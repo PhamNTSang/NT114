@@ -1,4 +1,3 @@
-"""Chay 1 episode / bo kich ban chuan voi mot Policy bat ky."""
 import numpy as np
 
 from ..envs.sim_env import SimK8sEnv
@@ -24,7 +23,7 @@ def run_episode(env, policy, scenario: int, seed: int | None = None, target: str
 
 def evaluate_suite(policy, env: SimK8sEnv | None = None, scenarios=range(1, 8),
                    n_per_scenario: int = 15, seed: int = 1000) -> list[dict]:
-    env = env or SimK8sEnv(params=SimParams.load(SIM_PARAMS))
+    env = env or SimK8sEnv(params=SimParams.load(SIM_PARAMS), base_replicas=1)  
     results = []
     for s in scenarios:
         for i in range(n_per_scenario):

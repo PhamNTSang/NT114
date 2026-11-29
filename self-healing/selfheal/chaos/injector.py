@@ -11,6 +11,7 @@ from kubernetes.client.rest import ApiException
 
 from ..config import SETTINGS
 from ..k8s_utils import load_kube_config
+from .targets import TARGET_POOL 
 
 GROUP, VERSION = "chaos-mesh.org", "v1alpha1"
 PLURALS = ["podchaos", "stresschaos", "networkchaos", "schedules"]
@@ -20,15 +21,6 @@ SCENARIO_NAMES = {1: "pod_failure", 2: "container_kill", 3: "cpu_stress", 4: "me
 ROOT_CAUSE = {1: "pod_crash", 2: "pod_crash", 3: "cpu", 4: "memory", 5: "network",
               6: "cpu", 7: "bad_deployment"}
 
-TARGET_POOL = {
-    1: ["cartservice", "currencyservice", "productcatalogservice", "recommendationservice"],
-    2: ["currencyservice", "cartservice", "shippingservice"],
-    3: ["frontend", "currencyservice", "productcatalogservice"],
-    4: ["recommendationservice", "cartservice"],
-    5: ["productcatalogservice", "currencyservice", "cartservice"],
-    6: ["frontend"],
-    7: ["productcatalogservice"],
-}
 GT_FIELDS = ["episode_id", "scenario", "scenario_name", "target", "root_cause",
              "t_inject", "t_inject_utc", "duration_s"]
 
@@ -90,7 +82,7 @@ class ChaosInjector:
         if scenario in (1, 2, 3, 4, 5):
             plural, body = chaos_object(scenario, target, duration, name)
             self.co.create_namespaced_custom_object(GROUP, VERSION, self.ns, plural, body)
-            if scenario == 2:   # Schedule khong co duration -> tu xoa sau duration giay
+            if scenario == 2:   
                 self._later(duration, self._delete_object, "schedules", name)
         elif scenario == 6:
             self.set_users(self.spike_users, spawn_rate=20)
