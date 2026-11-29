@@ -81,3 +81,20 @@ def test_mttr_counts_from_detection_including_llm_time():
     assert le.from_detection(recovered, 20.0)["mttr_s"] == 80.0
     assert le.from_detection({"mttr_s": 280.0, "recovered": False}, 20.0)["mttr_s"] == 300.0
     assert le.from_detection(recovered, 0.0)["mttr_s"] == 60.0
+
+
+def test_detection_flag(monkeypatch):
+    env, _ = make_env([CALM, {**CALM, "anomaly": 0.8}], monkeypatch)
+    env._wait_detection(timeout=180)
+    assert env.detected is True
+    # smoke kind 29/11: loi tiem khong co tac dung, cum yen ca 180 s
+    env, clock = make_env([CALM], monkeypatch)
+    env._wait_detection(timeout=180)
+    assert env.detected is False and clock.t >= 180
+
+
+def test_campaign_skips_undetected_live_episode():
+    from selfheal.experiments.run_campaign import should_record
+    assert should_record({"detected": True, "mttr_s": 80.0})
+    assert not should_record({"detected": False, "mttr_s": 2.1})
+    assert should_record({"mttr_s": 6.0})                  # Sim khong co khoa detected

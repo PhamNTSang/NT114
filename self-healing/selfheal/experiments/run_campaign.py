@@ -30,6 +30,12 @@ def make_policy(method: str, mode: str, model: str):
     raise ValueError(method)
 
 
+def should_record(m: dict) -> bool:
+    """Live: loi tiem khong tao ra su co (khong phat hien trong 180 s) thi khong co gi de do MTTR.
+    Sim khong co khoa 'detected' -> luon ghi."""
+    return m.get("detected", True)
+
+
 def main(a) -> None:
     out = Path("results") / f"{a.mode}_{a.method}{a.tag}.csv"
     out.parent.mkdir(exist_ok=True)
@@ -51,7 +57,7 @@ def main(a) -> None:
         env = build_live_env(llm=a.method in ("rl", "hybrid"), scenarios=scenarios,
                              use_forecast_detection=not a.no_forecast)
 
-    writer, f = None, out.open("a", newline="", encoding="utf-8")
+    writer, f, skipped = None, out.open("a", newline="", encoding="utf-8"), 0
     for rep in range(a.reps):
         for s in scenarios:
             if (s, rep) in done:
@@ -59,6 +65,11 @@ def main(a) -> None:
             target = TARGET_POOL[s][rep % len(TARGET_POOL[s])]       
             seed = 10_000 + 100 * s + rep                            
             m = run_episode(env, policy, s, seed=seed, target=target)     # Sim: chon profile cua target
+            if not should_record(m):
+                skipped += 1
+                print(f"[{a.method}] s{s} rep{rep}: KHONG phat hien su co sau 180s (TTD {m['ttd_s']:.0f}s)"
+                      f" - KHONG ghi, chay lai lenh nay de chay bu", flush=True)
+                continue
             row = {"mode": a.mode, "method": a.method, "tag": a.tag, "rep": rep, "seed": seed, **m}
             if writer is None:
                 writer = csv.DictWriter(f, fieldnames=list(row), extrasaction="ignore")
@@ -69,6 +80,8 @@ def main(a) -> None:
             print(f"[{a.method}] s{s} rep{rep}: recovered={m['recovered']} mttr={m['mttr_s']:.0f}s "
                   f"scr={m['scr']:.2f}", flush=True)
     f.close()
+    if skipped:
+        print(f">>> {skipped} su co khong phat hien duoc, chua ghi. Chay lai dung lenh nay de chay bu.")
 
 
 if __name__ == "__main__":

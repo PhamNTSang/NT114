@@ -43,7 +43,8 @@ class LiveK8sEnv(gym.Env):
         self.observation_space = spaces.Box(0.0, 1.0, shape=(STATE_DIM,), dtype=np.float32)
         self.action_space = spaces.Discrete(N_ACTIONS)
         self.last_raw, self.last_view, self.last_obs = {}, None, None
-        self.tags: dict = {}        
+        self.tags: dict = {}
+        self.detected = True
 
     #  reset 
     def reset(self, *, seed=None, options=None):
@@ -143,8 +144,14 @@ class LiveK8sEnv(gym.Env):
         deadline = time.time() + timeout
         while time.time() < deadline:
             if self._signals():
+                self.detected = True
                 return time.time()
             time.sleep(5)
+        # 29/11: loi tiem khong co tac dung (smoke kind: KB1 cartservice, pod van Ready 3 phut)
+        # -> khong co su co de do; danh dau de khong ghi "hoi phuc" gia
+        self.detected = False
+        log.warning("Khong phat hien su co sau %ss (episode %s) - loi tiem co the khong co tac dung",
+                    timeout, self.episode_id)
         return time.time()
 
     def _diagnose(self):
@@ -176,6 +183,8 @@ class LiveK8sEnv(gym.Env):
     # step 
     def step(self, action):
         a = Action(int(action))
+        if not self.detected:       # khong co su co: khong tac dong cum, ket thuc sau 1 buoc (do ton cum)
+            a = Action.NO_OP
         v = self._view()
         mask = compute_mask(v)
         result = self.shield.check(v, a) if mask[a] else ShieldResult(False, "masked")
@@ -207,7 +216,8 @@ class LiveK8sEnv(gym.Env):
                                 t_recover_s=self.tracker.t_recover_s or 0.0,
                                 extra_replicas=v2.replicas - self.tracker.base_replicas,
                                 unsafe=unsafe or cascade, t_max_s=self.s.t_max_sec, w=self.w)
-        terminated = cascade or (self.tracker.recovered and self.tracker.steps >= self.min_steps)
+        terminated = (cascade or not self.detected
+                      or (self.tracker.recovered and self.tracker.steps >= self.min_steps))
         truncated = (not terminated) and self.tracker.truncated
         done = terminated or truncated
 
@@ -224,10 +234,12 @@ class LiveK8sEnv(gym.Env):
                 "scenario": self.scenario, "target": self.target, "episode_id": self.episode_id,
                 "ttd_s": self.ttd_s, "rca_category": self.rca.category,
                 "rca_correct": self.rca.category == ROOT_CAUSE[self.scenario],
-                "rca_latency_s": self.rca_latency,
+                "rca_latency_s": self.rca_latency, "detected": self.detected,
                 **from_detection(self.tracker.metrics(), self.rca_latency)}
             if self.store:
-                self.store.finish(success=self.tracker.recovered, **info["episode_metrics"])
+                # khong phat hien = khong co su co -> khong dung lam bai mau thanh cong cho BC
+                self.store.finish(success=self.tracker.recovered and self.detected,
+                                  **info["episode_metrics"])
             self.injector.cleanup_all()
         return obs, float(reward), terminated, truncated, info
 

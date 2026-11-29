@@ -56,12 +56,12 @@ def main(rounds: int, episodes_per_round: int, steps_per_episode: int = 11) -> N
                         verbose=False)                                          
         model.save("models/_candidate")
         score = sim_score("models/_candidate.zip")
-        version = registry.register(model, score, note=f"finetune round {r}")
+        version = registry.register(model, score, note=f"finetune round {r + 1}")
         if registry.not_worse(score, registry.current_score()):
             registry.promote(version)
-            print(f"[round {r}] PROMOTE {version}: {score}")
+            print(f"[round {r + 1}] PROMOTE {version}: {score}")
         else:
-            print(f"[round {r}] giu phien ban cu, {version} kem hon: {score}")
+            print(f"[round {r + 1}] giu phien ban cu, {version} kem hon: {score}")
         old = load_live_demos("data/experience")         
 
 

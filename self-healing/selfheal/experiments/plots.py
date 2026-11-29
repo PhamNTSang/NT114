@@ -121,7 +121,7 @@ def finetune_rounds(root: str = "data/experience") -> pd.DataFrame:
     rows = []
     for f in sorted(Path(root).glob("*.npz")):
         meta = json.loads(str(np.load(f, allow_pickle=False)["meta"]))
-        if meta.get("phase") == "finetune":
+        if meta.get("phase") == "finetune" and meta.get("detected", True):   # bo luot loi tiem khong tac dung
             rows.append(meta)
     return pd.DataFrame(rows)
 
