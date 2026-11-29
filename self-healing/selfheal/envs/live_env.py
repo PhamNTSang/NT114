@@ -50,7 +50,8 @@ class LiveK8sEnv(gym.Env):
         self.injector.cleanup_all()
         self.executor.restore_baseline()
         self._wait_steady()
-        self._record_baseline(steps=4)                                  
+        self._record_baseline(steps=4)
+        self._wait_quiet()
         duration = int(self.np_random.integers(120, 241))
         t_inject = self.injector.inject(self.scenario, self.target, self.episode_id, duration)
         self.ttd_s = self._wait_detection(timeout=180) - t_inject
@@ -80,13 +81,42 @@ class LiveK8sEnv(gym.Env):
                 return False
         return True
 
+    def _signals(self) -> list:
+        """Tin hieu phat hien o target, CUNG dieu kien voi _wait_detection (rong = yen)."""
+        m = self.builder.metrics(self.target)
+        v = self.k8s.view(self.target)
+        out = []
+        if m["anomaly"] >= self.s.anomaly_threshold:
+            out.append(f"anomaly={m['anomaly']:.2f}")
+        if v.bad_pods > 0:
+            out.append(f"bad_pods={v.bad_pods}")
+        if not sla_ok(m["lat_p99"], m["err_rate"], self.s.slo_p99_ms, self.s.slo_err):
+            out.append(f"slo p99={m['lat_p99']:.0f} err={m['err_rate']:.3f}")
+        if self.use_forecast_detection and m["proactive_alert"] >= 1.0:
+            out.append("forecast_alert")
+        return out
+
     def _wait_steady(self, timeout: float = 600) -> None:
-        deadline, streak = time.time() + timeout, 0
+        
+        deadline, streak, why = time.time() + timeout, 0, []
         while time.time() < deadline and streak < 4:
-            streak = streak + 1 if self._healthy_now() else 0
+            why = self._signals()
+            streak = streak + 1 if self._healthy_now() and not why else 0
             time.sleep(self.s.step_sec)
         if streak < 4:
-            log.warning("Cluster chua on dinh sau %ss - van tiep tuc", timeout)
+            log.warning("Cluster chua on dinh sau %ss (%s) - van tiep tuc", timeout,
+                        ", ".join(why) or "p99/pod")
+
+    def _wait_quiet(self, timeout: float = 120) -> bool:
+        """Ngay truoc khi tiem: target khong co tin hieu (tranh TTD ~0 do tin hieu co san)."""
+        deadline, why = time.time() + timeout, self._signals()
+        while why and time.time() < deadline:
+            time.sleep(5)
+            why = self._signals()
+        if why:
+            log.warning("Van con tin hieu truoc khi tiem (%s) - TTD episode %s khong dang tin",
+                        ", ".join(why), self.episode_id)
+        return not why
 
     def _record_baseline(self, steps: int) -> None:
         rows = []
@@ -106,12 +136,7 @@ class LiveK8sEnv(gym.Env):
     def _wait_detection(self, timeout: float) -> float:
         deadline = time.time() + timeout
         while time.time() < deadline:
-            m = self.builder.metrics(self.target)
-            v = self.k8s.view(self.target)
-            detected = (m["anomaly"] >= self.s.anomaly_threshold or v.bad_pods > 0
-                        or not sla_ok(m["lat_p99"], m["err_rate"], self.s.slo_p99_ms, self.s.slo_err)
-                        or (self.use_forecast_detection and m["proactive_alert"] >= 1.0))
-            if detected:
+            if self._signals():
                 return time.time()
             time.sleep(5)
         return time.time()
