@@ -74,3 +74,10 @@ def test_quiet_check_gives_up_and_reports(monkeypatch):
 def test_detection_uses_same_conditions(monkeypatch):
     env, clock = make_env([CALM, CALM, {**CALM, "lat_p99": 489.0}], monkeypatch)
     assert env._wait_detection(timeout=180) == 10
+
+
+def test_mttr_counts_from_detection_including_llm_time():
+    recovered = {"mttr_s": 60.0, "recovered": True}
+    assert le.from_detection(recovered, 20.0)["mttr_s"] == 80.0
+    assert le.from_detection({"mttr_s": 280.0, "recovered": False}, 20.0)["mttr_s"] == 300.0
+    assert le.from_detection(recovered, 0.0)["mttr_s"] == 60.0

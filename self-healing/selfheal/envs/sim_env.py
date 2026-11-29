@@ -4,6 +4,7 @@ import gymnasium as gym
 import numpy as np
 from gymnasium import spaces
 
+from ..chaos.targets import TARGET_POOL
 from ..config import SETTINGS
 from ..llm.schema import RCAResult
 from ..reward import EpisodeTracker, RewardWeights, compute_reward, sla_ok
@@ -18,8 +19,10 @@ class SimK8sEnv(gym.Env):
 
     def __init__(self, params: SimParams | None = None, scenarios=(1, 2, 3, 4, 5, 6, 7),
                  use_llm: bool = True, use_forecast: bool = True,
-                 weights: RewardWeights = RewardWeights(), settings=SETTINGS):
+                 weights: RewardWeights = RewardWeights(), settings=SETTINGS,
+                 base_replicas: int | None = None):
         super().__init__()
+        self.base_replicas = base_replicas
         self.base_params = params or SimParams()
         self.scenarios = list(scenarios)
         self.use_llm, self.use_forecast = use_llm, use_forecast
@@ -34,8 +37,8 @@ class SimK8sEnv(gym.Env):
         super().reset(seed=seed)
         opts = options or {}
         self.scenario = int(opts.get("scenario") or self.np_random.choice(self.scenarios))
-        self.p = self._sample_profile()
-        base = int(self.np_random.integers(1, 3))            
+        self.p = self._sample_profile(opts.get("target"))
+        base = self.base_replicas or int(self.np_random.integers(1, 3))
         self.svc = ServiceSim(self.p, self.np_random, base, self.s.min_replicas, self.s.max_replicas)
         self.svc.reset(SCENARIOS[self.scenario])
         for _ in range(int(self.np_random.integers(1, 3))):  
@@ -49,14 +52,18 @@ class SimK8sEnv(gym.Env):
         self.rca = self._fake_llm()
         return self._observe(), {"scenario": self.scenario, "rca": self.rca.category}
 
-    def _sample_profile(self) -> SimParams:
-        """Neu da hieu chinh nhieu service, moi episode chon ngau nhien 1 profile."""
-        if not self.base_params.profiles:
+    def _sample_profile(self, target: str | None = None) -> SimParams:
+        profiles = self.base_params.profiles
+        if not profiles:
             return self.base_params
-        name = str(self.np_random.choice(sorted(self.base_params.profiles)))
+        if target in profiles:
+            name = target
+        else:
+            pool = [t for t in TARGET_POOL.get(self.scenario, []) if t in profiles] or sorted(profiles)
+            name = str(self.np_random.choice(sorted(pool)))
         return dataclasses.replace(self.base_params, **self.base_params.profiles[name])
 
-    # ---------- quan sat ----------
+    # quan sat 
     def _view(self) -> TargetView:
         pods = self.svc.pods
         extra = max(0, len(pods) - self.svc.base)

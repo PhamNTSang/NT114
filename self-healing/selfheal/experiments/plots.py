@@ -116,6 +116,43 @@ def learning_curves(tags: dict[str, str], window: int = 200) -> None:
     save(fig, "learning_curve")
 
 
+def finetune_rounds(root: str = "data/experience") -> pd.DataFrame:
+    """Su co Live cua EKS dot 2, doc tu nhan {"phase": "finetune", "round": k} ghi trong .npz."""
+    rows = []
+    for f in sorted(Path(root).glob("*.npz")):
+        meta = json.loads(str(np.load(f, allow_pickle=False)["meta"]))
+        if meta.get("phase") == "finetune":
+            rows.append(meta)
+    return pd.DataFrame(rows)
+
+
+def finetune_progress(registry_path: str = "models/registry.json", root: str = "data/experience") -> None:
+    """Hinh C9.4: trai = MTTR Live theo vong fine-tune; phai = diem Sim cua tung phien ban."""
+    eps = finetune_rounds(root)
+    reg = json.loads(Path(registry_path).read_text())
+    fig, (a1, a2) = plt.subplots(1, 2, figsize=(9, 3.4))
+    if not eps.empty:
+        g = eps.groupby("round").agg(mttr=("mttr_s", "mean"), rsr=("recovered", "mean"), n=("mttr_s", "size"))
+        a1.bar(g.index, g.mttr, color="#eb6834", width=0.6, edgecolor="white")
+        for r, row in g.iterrows():
+            a1.text(r, row.mttr, f"{row.mttr:.0f}s\nRSR {row.rsr:.0%}\nn={row.n:.0f}", ha="center",
+                    va="bottom", fontsize=8, color=INK_2)
+        a1.set_xticks(g.index, [f"Vòng {r}" for r in g.index])
+        a1.set_ylim(0, g.mttr.max() * 1.35)                  
+    a1.set_ylabel("MTTR Live trung bình (giây)")
+    a1.set_title("EKS đợt 2: sự cố thật theo vòng")
+    vs = reg["versions"]
+    colors = ["#1baf7a" if v["version"] == reg["current"] else "#2a78d6" for v in vs]
+    a2.bar(range(len(vs)), [v["score"]["mttr"] for v in vs], color=colors, width=0.6, edgecolor="white")
+    a2.set_xticks(range(len(vs)), [v["version"].replace("policy_", "") + ("\n(gốc)" if i == 0 else "")
+                                   for i, v in enumerate(vs)])
+    a2.set_ylabel("MTTR Sim (giây)")
+    a2.set_title("Điểm Sim từng phiên bản (xanh lá = đang dùng)")
+    for ax in (a1, a2):
+        ax.grid(axis="x", visible=False)
+    save(fig, "finetune_progress")
+
+
 def rca_confusion(path: str = "data/llm_eval.csv") -> None:
     df = pd.read_csv(path)
     labels = ["cpu", "memory", "pod_crash", "network", "bad_deployment", "unknown"]
@@ -198,6 +235,8 @@ def main() -> None:
         rca_confusion()
     if Path("models/forecaster/val_predictions.npz").exists():
         forecast_plot()
+    if Path("models/registry.json").exists():
+        finetune_progress()
     print("Saved figures to", OUT)
 
 

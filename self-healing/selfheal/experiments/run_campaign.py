@@ -2,7 +2,7 @@ import argparse
 import csv
 from pathlib import Path
 
-from ..chaos.injector import TARGET_POOL
+from ..chaos.targets import TARGET_POOL
 from ..envs.sim_env import SimK8sEnv
 from ..policies.base import HybridPolicy, NoOpPolicy, RLPolicy
 from ..policies.baselines import HPAEmulator, KEDAEmulator
@@ -19,7 +19,7 @@ def make_policy(method: str, mode: str, model: str):
         return NoOpPolicy()
     if method in ("hpa", "keda"):
         if mode == "live":
-            return NoOpPolicy()                  # HPA/KEDA that tu hanh dong
+            return NoOpPolicy()                  
         return HPAEmulator() if method == "hpa" else KEDAEmulator()
     if method == "rule":
         return RuleBasedPolicy()
@@ -34,15 +34,16 @@ def main(a) -> None:
     out = Path("results") / f"{a.mode}_{a.method}{a.tag}.csv"
     out.parent.mkdir(exist_ok=True)
     done = set()
-    if out.exists():                                        # resume
+    if out.exists():                                        
         with out.open(encoding="utf-8") as f:
             done = {(int(r["scenario"]), int(r["rep"])) for r in csv.DictReader(f)}
     scenarios = [int(s) for s in a.scenarios.split(",")]
     policy = make_policy(a.method, a.mode, a.model)
 
     if a.mode == "sim":
+       
         env = SimK8sEnv(params=SimParams.load(a.params), use_llm=not a.no_llm,
-                        use_forecast=not a.no_forecast)
+                        use_forecast=not a.no_forecast, base_replicas=1)
     else:
         from ..envs.live_env import build_live_env
         print(f">>> Can che do cum: bash baselines/switch.sh {LIVE_SETUP[a.method]}")
@@ -57,7 +58,7 @@ def main(a) -> None:
                 continue
             target = TARGET_POOL[s][rep % len(TARGET_POOL[s])]       
             seed = 10_000 + 100 * s + rep                            
-            m = run_episode(env, policy, s, seed=seed, target=target if a.mode == "live" else None)
+            m = run_episode(env, policy, s, seed=seed, target=target)     # Sim: chon profile cua target
             row = {"mode": a.mode, "method": a.method, "tag": a.tag, "rep": rep, "seed": seed, **m}
             if writer is None:
                 writer = csv.DictWriter(f, fieldnames=list(row), extrasaction="ignore")

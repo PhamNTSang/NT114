@@ -32,6 +32,15 @@ def per_scenario(df: pd.DataFrame, metric: str = "mttr_s") -> pd.DataFrame:
     return base.pivot_table(index=["mode", "scenario"], columns="method", values=metric, aggfunc="mean").round(1)
 
 
+def holm(pvalues) -> list[float]:
+    p = list(pvalues)
+    m, adj, running = len(p), [0.0] * len(p), 0.0
+    for rank, i in enumerate(sorted(range(m), key=lambda k: p[k])):
+        running = max(running, min(1.0, (m - rank) * p[i]))
+        adj[i] = running
+    return adj
+
+
 def significance(df: pd.DataFrame, ours: str = "hybrid") -> pd.DataFrame:
     rows = []
     for mode, d in df[df.tag == ""].groupby("mode"):
@@ -41,8 +50,13 @@ def significance(df: pd.DataFrame, ours: str = "hybrid") -> pd.DataFrame:
             for metric, alt in TESTS.items():
                 stat, p = mannwhitneyu(a[metric], b[metric], alternative=alt)
                 rows.append({"mode": mode, "baseline": other, "metric": metric, "U": round(stat, 1),
-                             "p_value": p, "significant_0.05": p < 0.05})
-    return pd.DataFrame(rows)
+                             "p_value": p})
+    out = pd.DataFrame(rows)
+    if out.empty:
+        return out
+    out["p_holm"] = out.groupby("mode")["p_value"].transform(lambda s: pd.Series(holm(s), index=s.index))
+    out["significant_0.05"] = out["p_holm"] < 0.05
+    return out
 
 
 def main() -> None:
