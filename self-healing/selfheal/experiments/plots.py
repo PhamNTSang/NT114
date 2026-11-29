@@ -206,7 +206,9 @@ def sim_vs_live(df: pd.DataFrame, method: str = "hybrid") -> None:
 
 def ablation(df: pd.DataFrame) -> None:
     d = df[(df["mode"] == "sim") & (df.method == "rl")]
-    variants = {"": "Đầy đủ", "_nollm": "Không LLM", "_nobc": "Không BC", "_nofc": "Không forecast"}
+    # "_full" = ban day du truoc fine-tune, cung seed voi cac ablation (kltn.sh sim-campaign)
+    full = "_full" if "_full" in set(d.tag) else ""
+    variants = {full: "Đầy đủ", "_nollm": "Không LLM", "_nobc": "Không BC", "_nofc": "Không forecast"}
     present = [t for t in variants if t in set(d.tag)]
     vals = [d[d.tag == t].mttr_s.mean() for t in present]
     fig, ax = plt.subplots(figsize=(6, 3.2))

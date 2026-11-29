@@ -98,9 +98,10 @@ cmd_promote() {    # promote ( bc_s0)
   echo "Da promote $src -> models/current.zip"
 }
 
-cmd_ablation() {   #  huan luyen 2 model ablation
-  "$PY" -m selfheal.agent.train_ppo --bc --no-llm --tag abl_nollm
-  "$PY" -m selfheal.agent.train_ppo --bc --no-forecast --tag abl_nofc
+cmd_ablation() {   #  huan luyen 2 model ablation, CUNG seed voi ban day du (current.zip = bc_s1)
+  local seed="${ABL_SEED:-1}"
+  "$PY" -m selfheal.agent.train_ppo --bc --no-llm --seed "$seed" --tag abl_nollm
+  "$PY" -m selfheal.agent.train_ppo --bc --no-forecast --seed "$seed" --tag abl_nofc
 }
 
 cmd_sim_campaign() {   # 6 phuong phap va 3 ablation, REPS mac dinh 15
@@ -108,10 +109,14 @@ cmd_sim_campaign() {   # 6 phuong phap va 3 ablation, REPS mac dinh 15
   for m in native hpa keda rule rl hybrid; do
     "$PY" -m selfheal.experiments.run_campaign --mode sim --method "$m" --reps "$reps"
   done
+  # ablation: so voi ban day du TRUOC fine-tune (bc_s$seed), cung seed -> chi khac dung 1 thanh phan
+  local seed="${ABL_SEED:-1}"
+  "$PY" -m selfheal.experiments.run_campaign --mode sim --method rl --reps "$reps" \
+    --model "models/bc_s$seed/best_model.zip" --tag _full
   "$PY" -m selfheal.experiments.run_campaign --mode sim --method rl --reps "$reps" \
     --model models/abl_nollm/best_model.zip --no-llm --tag _nollm
   "$PY" -m selfheal.experiments.run_campaign --mode sim --method rl --reps "$reps" \
-    --model models/ppo_s0/best_model.zip --tag _nobc
+    --model "models/ppo_s$seed/best_model.zip" --tag _nobc
   "$PY" -m selfheal.experiments.run_campaign --mode sim --method rl --reps "$reps" \
     --model models/abl_nofc/best_model.zip --no-forecast --tag _nofc
 }

@@ -58,9 +58,13 @@ class SimK8sEnv(gym.Env):
             return self.base_params
         if target in profiles:
             name = target
-        else:
+        elif self.base_replicas:
+            # danh gia (giong Live): chi dich vu dich cua kich ban
             pool = [t for t in TARGET_POOL.get(self.scenario, []) if t in profiles] or sorted(profiles)
             name = str(self.np_random.choice(sorted(pool)))
+        else:
+            # huan luyen: GIU NGUYEN cach cu (moi profile) de mo hinh ablation train cung dieu kien voi bc_s*/ppo_s*
+            name = str(self.np_random.choice(sorted(profiles)))
         return dataclasses.replace(self.base_params, **self.base_params.profiles[name])
 
     # quan sat 
