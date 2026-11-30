@@ -47,8 +47,14 @@ class HPAEmulator:
         return Action.NO_OP
 
 
+# 30/11: nguong 100 req/s/pod khong bao gio dat (tai nen ~18, dot bien x4 ~72) -> KEDA trung HPA 105/105 su co.
+# 25 req/s/pod = muc tai lam 1 pod frontend dat 70% CPU request (0,07 core / 0,0027 core moi req/s, EKS dot 1):
+# cung muc tai voi HPA nhung do bang luong request (tin hieu som hon CPU). Phai khop baselines/switch.sh.
+KEDA_RPS_PER_POD = 25.0
+
+
 class KEDAEmulator(HPAEmulator):
     name = "keda"
 
     def __init__(self, **kw):
-        super().__init__(rps_per_pod=100.0, **kw)
+        super().__init__(rps_per_pod=KEDA_RPS_PER_POD, **kw)

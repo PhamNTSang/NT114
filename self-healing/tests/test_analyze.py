@@ -19,3 +19,28 @@ def test_significance_uses_adjusted_p():
     assert (sig.p_holm >= sig.p_value).all()
     native = sig[(sig.baseline == "native") & (sig.metric == "mttr_s")].iloc[0]
     assert native["significant_0.05"]
+
+
+def _rows(method, tag, mttr, rca=True, n=6):
+    return [{"mode": "sim", "method": method, "tag": tag, "rep": i % 3, "scenario": 1 + i // 3,
+             "mttr_s": mttr + i, "scr": 0.8, "rc_replica_s": 100.0 + i, "recovered": True, "ae": 1,
+             "svr": 0.0, "rca_correct": rca} for i in range(n)]
+
+
+def test_rca_only_for_methods_using_llm():
+    from selfheal.experiments.analyze import summary
+    df = pd.DataFrame(_rows("hybrid", "", 10) + _rows("native", "", 200) + _rows("rl", "_nollm", 12, rca=False))
+    df["variant"] = df.method + df.tag
+    s = summary(df)
+    assert s.loc[("sim", "hybrid"), "RCA"] == 1.0
+    assert pd.isna(s.loc[("sim", "native"), "RCA"]) and pd.isna(s.loc[("sim", "rl_nollm"), "RCA"])
+
+
+def test_ablation_tests_paired_with_full():
+    from selfheal.experiments.analyze import ablation_tests
+    df = pd.DataFrame(_rows("rl", "_full", 10) + _rows("rl", "_nobc", 10) + _rows("rl", "_nollm", 30))
+    abl = ablation_tests(df)
+    nobc = abl[(abl.variant == "_nobc") & (abl.metric == "mttr_s")].iloc[0]
+    assert nobc.p_value == 1.0 and nobc.diff_pct == 0          # giong het ban day du
+    nollm = abl[(abl.variant == "_nollm") & (abl.metric == "mttr_s")].iloc[0]
+    assert nollm.diff_pct > 0 and {"p_holm", "significant_0.05"} <= set(abl.columns)

@@ -2,14 +2,15 @@ import glob
 from pathlib import Path
 
 import pandas as pd
-from scipy.stats import mannwhitneyu
+from scipy.stats import mannwhitneyu, wilcoxon
 
 ORDER = ["hybrid", "rule", "rl", "keda", "hpa", "native"]
 TESTS = {"mttr_s": "less", "scr": "greater", "rc_replica_s": "less"}   
 
 
 def load(pattern: str = "results/*.csv") -> pd.DataFrame:
-    frames = [pd.read_csv(f) for f in glob.glob(pattern) if "summary" not in f and "significance" not in f]
+    # chi doc file ket qua episode (sim_*.csv, live_*.csv), khong doc cac bang tong hop do chinh file nay ghi ra
+    frames = [pd.read_csv(f) for f in glob.glob(pattern) if Path(f).name.startswith(("sim_", "live_"))]
     df = pd.concat(frames, ignore_index=True)
     df["tag"] = df["tag"].fillna("")
     df["variant"] = df["method"] + df["tag"]
@@ -23,8 +24,15 @@ def summary(df: pd.DataFrame) -> pd.DataFrame:
     if "ttd_s" in df:
         agg["TTD"] = ("ttd_s", "mean")
     if "rca_correct" in df:
+        # 30/11: chi rl/hybrid dung chan doan LLM; Sim van goi LLM gia lap cho moi phuong phap nen
+        # native/hpa/keda/rule/_nollm tung hien RCA ~94% -> de trong (NaN) cho dung nghia
+        df = df.assign(rca_correct=df["rca_correct"].astype(float).where(uses_llm(df)))
         agg["RCA"] = ("rca_correct", "mean")
     return df.groupby(["mode", "variant"]).agg(**agg).round(3)
+
+
+def uses_llm(df: pd.DataFrame) -> pd.Series:
+    return df["method"].isin(["rl", "hybrid"]) & (df["tag"] != "_nollm")
 
 
 def per_scenario(df: pd.DataFrame, metric: str = "mttr_s") -> pd.DataFrame:
@@ -59,15 +67,42 @@ def significance(df: pd.DataFrame, ours: str = "hybrid") -> pd.DataFrame:
     return out
 
 
+def ablation_tests(df: pd.DataFrame, full: str = "_full") -> pd.DataFrame:
+    """Moi bien the ablation vs ban day du, ghep cap theo (scenario, rep) vi cung seed -> Wilcoxon, hieu chinh Holm."""
+    d = df[(df["mode"] == "sim") & (df.method == "rl")]
+    if full not in set(d.tag):
+        return pd.DataFrame()
+    base = d[d.tag == full].set_index(["scenario", "rep"])
+    rows = []
+    for tag in ["_nollm", "_nobc", "_nofc"]:
+        v = d[d.tag == tag].set_index(["scenario", "rep"])
+        if v.empty:
+            continue
+        for metric in TESTS:
+            a, b = v[metric].align(base[metric], join="inner")
+            diff = a - b
+            p = 1.0 if (diff == 0).all() else wilcoxon(a, b).pvalue
+            rows.append({"variant": tag, "metric": metric, "n": len(diff), "mean_full": b.mean(),
+                         "mean_variant": a.mean(), "diff_pct": 100 * diff.mean() / max(b.mean(), 1e-9),
+                         "p_value": p})
+    out = pd.DataFrame(rows)
+    if not out.empty:
+        out["p_holm"] = holm(out["p_value"])
+        out["significant_0.05"] = out["p_holm"] < 0.05
+    return out.round(4)
+
+
 def main() -> None:
     df = load()
     out = Path("results")
-    s, sc, sig = summary(df), per_scenario(df), significance(df)
+    s, sc, sig, abl = summary(df), per_scenario(df), significance(df), ablation_tests(df)
     s.to_csv(out / "summary.csv")
     sc.to_csv(out / "per_scenario_mttr.csv")
     sig.to_csv(out / "significance.csv", index=False)
+    if not abl.empty:
+        abl.to_csv(out / "ablation_significance.csv", index=False)
     (out / "summary.tex").write_text(s.to_latex(float_format="%.2f"), encoding="utf-8")
-    print(s, "\n\n", sc, "\n\n", sig, sep="")
+    print(s, "\n\n", sc, "\n\n", sig, "\n\n", abl, sep="")
 
 
 if __name__ == "__main__":

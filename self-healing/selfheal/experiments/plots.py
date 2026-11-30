@@ -121,7 +121,7 @@ def finetune_rounds(root: str = "data/experience") -> pd.DataFrame:
     rows = []
     for f in sorted(Path(root).glob("*.npz")):
         meta = json.loads(str(np.load(f, allow_pickle=False)["meta"]))
-        if meta.get("phase") == "finetune":
+        if meta.get("phase") == "finetune" and meta.get("detected", True):   # bo luot loi tiem khong tac dung
             rows.append(meta)
     return pd.DataFrame(rows)
 
@@ -206,18 +206,28 @@ def sim_vs_live(df: pd.DataFrame, method: str = "hybrid") -> None:
 
 def ablation(df: pd.DataFrame) -> None:
     d = df[(df["mode"] == "sim") & (df.method == "rl")]
-    variants = {"": "Đầy đủ", "_nollm": "Không LLM", "_nobc": "Không BC", "_nofc": "Không forecast"}
+    # "_full" = ban day du truoc fine-tune, cung seed voi cac ablation (kltn.sh sim-campaign)
+    full = "_full" if "_full" in set(d.tag) else ""
+    variants = {full: "Đầy đủ", "_nollm": "Không LLM", "_nobc": "Không BC", "_nofc": "Không forecast"}
     present = [t for t in variants if t in set(d.tag)]
-    vals = [d[d.tag == t].mttr_s.mean() for t in present]
-    fig, ax = plt.subplots(figsize=(6, 3.2))
-    bars = ax.bar(range(len(present)), vals, color="#2a78d6", width=0.6, edgecolor="white")
-    for b, v in zip(bars, vals):
-        ax.text(b.get_x() + b.get_width() / 2, b.get_height(), f"{v:.0f}s", ha="center", va="bottom",
-                fontsize=8, color=INK_2)
-    ax.set_xticks(range(len(present)), [variants[t] for t in present])
-    ax.set_ylabel("MTTR trung bình (giây)")
-    ax.set_title("Ablation study (Sim Mode)")
-    ax.grid(axis="x", visible=False)
+    if not present:
+        return
+    # 30/11: them chi phi tai nguyen + khoang tin cay 95% (truoc chi co MTTR, 4 cot gan bang nhau, khong do lech)
+    panels = [("mttr_s", "MTTR trung bình (giây)", "{:.1f}s"), ("rc_replica_s", "Chi phí (replica·giây)", "{:.0f}")]
+    fig, axes = plt.subplots(1, 2, figsize=(9, 3.4))
+    for ax, (col, label, fmt) in zip(axes, panels):
+        groups = [d[d.tag == t][col] for t in present]
+        means = [g.mean() for g in groups]
+        ci = [1.96 * g.std(ddof=1) / np.sqrt(len(g)) if len(g) > 1 else 0.0 for g in groups]
+        bars = ax.bar(range(len(present)), means, yerr=ci, capsize=4, color="#2a78d6", width=0.6,
+                      edgecolor="white", error_kw={"ecolor": INK_2, "elinewidth": 1})
+        for b, v, e in zip(bars, means, ci):
+            ax.text(b.get_x() + b.get_width() / 2, v + e, fmt.format(v), ha="center", va="bottom",
+                    fontsize=8, color=INK_2)
+        ax.set_xticks(range(len(present)), [variants[t] for t in present], rotation=10)
+        ax.set_ylabel(label)
+        ax.grid(axis="x", visible=False)
+    fig.suptitle("Ablation study (Sim Mode) – cột = trung bình, vạch = khoảng tin cậy 95%")
     save(fig, "ablation")
 
 

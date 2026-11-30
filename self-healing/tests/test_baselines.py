@@ -29,4 +29,15 @@ def test_hpa_scale_down_only_after_stabilization():
 
 
 def test_keda_scales_on_rps_even_with_low_cpu():
-    assert _act(KEDAEmulator(), 0.1, rps=250.0) == Action.SCALE_UP     # 250 rps / 100 moi pod -> 3 pod
+    assert _act(KEDAEmulator(), 0.1, rps=250.0) == Action.SCALE_UP     # 250 rps / 25 moi pod -> 10 pod
+
+
+def test_keda_threshold_matches_workload_and_switch_sh():
+    # tai nen ~18 req/s -> giu 1 pod; dot bien KB6 x4 ~72 req/s -> them pod (truoc 30/11: nguong 100, khong bao gio scale)
+    assert _act(KEDAEmulator(), 0.1, rps=18.0) == Action.NO_OP
+    assert _act(KEDAEmulator(), 0.1, rps=72.0) == Action.SCALE_UP
+    import re
+    from pathlib import Path
+    from selfheal.policies.baselines import KEDA_RPS_PER_POD
+    sh = Path(__file__).resolve().parents[1] / "baselines" / "switch.sh"
+    assert float(re.search(r"^KEDA_RPS=(\d+)", sh.read_text(), re.M).group(1)) == KEDA_RPS_PER_POD
