@@ -4,6 +4,9 @@ MODE=${1:-}
 NS=online-boutique
 SVCS="frontend cartservice checkoutservice currencyservice emailservice paymentservice productcatalogservice recommendationservice shippingservice adservice"
 PROM=http://prometheus-kube-prometheus-prometheus.monitoring.svc.cluster.local:9090
+# 30/11: 100 req/s/pod khong bao gio dat (tai nen ~18, dot bien ~72) -> KEDA = HPA. 25 = muc tai lam 1 pod
+# frontend dat 70% CPU request (cung muc voi HPA, do bang request). Phai khop KEDA_RPS_PER_POD trong baselines.py
+KEDA_RPS=25
 
 
 kubectl -n $NS delete scaledobject --all --ignore-not-found 2>/dev/null || true
@@ -43,7 +46,7 @@ spec:
       metadata:
         serverAddress: $PROM
         query: selfheal:ingress_rps:1m
-        threshold: "100"
+        threshold: "$KEDA_RPS"
 EOF
     done
     kubectl -n $NS get scaledobject;;
