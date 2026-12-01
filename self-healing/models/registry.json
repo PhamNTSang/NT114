@@ -1,0 +1,53 @@
+{
+  "current": "policy_v004",
+  "versions": [
+    {
+      "version": "policy_v001",
+      "time": "2026-12-01 10:08",
+      "score": {
+        "mttr": 12.285714285714286,
+        "rsr": 1.0,
+        "scr": 0.8476190476190476,
+        "rc": 114.14285714285714,
+        "svr": 0.0
+      },
+      "note": "truoc finetune (models/current.zip)"
+    },
+    {
+      "version": "policy_v002",
+      "time": "2026-12-01 13:12",
+      "score": {
+        "mttr": 12.285714285714286,
+        "rsr": 1.0,
+        "scr": 0.8476190476190476,
+        "rc": 113.42857142857143,
+        "svr": 0.0
+      },
+      "note": "finetune round 1"
+    },
+    {
+      "version": "policy_v003",
+      "time": "2026-12-01 14:33",
+      "score": {
+        "mttr": 12.285714285714286,
+        "rsr": 1.0,
+        "scr": 0.8476190476190476,
+        "rc": 112.71428571428571,
+        "svr": 0.0
+      },
+      "note": "finetune round 2"
+    },
+    {
+      "version": "policy_v004",
+      "time": "2026-12-01 15:49",
+      "score": {
+        "mttr": 12.285714285714286,
+        "rsr": 1.0,
+        "scr": 0.8476190476190476,
+        "rc": 112.42857142857143,
+        "svr": 0.0
+      },
+      "note": "finetune round 3"
+    }
+  ]
+}
