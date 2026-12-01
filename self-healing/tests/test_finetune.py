@@ -46,3 +46,10 @@ def test_round_has_planned_number_of_incidents():
     assert finetune.steps_per_round(12, 11, 64) == 128
     assert finetune.steps_per_round(1, 11, 64) == 64        
     assert finetune.steps_per_round(8, 11, 64) == 64
+
+
+def test_scenarios_option_can_drop_kb1():
+    # 01/12 EKS dot 2: KB1 khong tiem duoc (Chaos Mesh 2.7.2 + preStop sleep) -> chay voi --scenarios 2,3,4,5,7
+    assert finetune.parse_scenarios("2,3,4,5,7") == (2, 3, 4, 5, 7)
+    assert finetune.parse_scenarios("1,2,3,4,5,7") == (1, 2, 3, 4, 5, 7)
+    assert finetune.steps_per_round(6, 11, 64) == 64

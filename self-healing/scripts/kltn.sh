@@ -242,7 +242,7 @@ cmd_finetune() {   # fine-tune online  ROUNDS, EPISODES de giam khi thieu thoi g
     echo "LOI: thieu models/current.zip (chay 'train' + 'promote' truoc)" >&2
     exit 1
   fi
-  "$PY" -m selfheal.agent.finetune --rounds "${ROUNDS:-3}" --episodes-per-round "${EPISODES:-12}"
+  "$PY" -m selfheal.agent.finetune --rounds "${ROUNDS:-3}" --episodes-per-round "${EPISODES:-12}" --scenarios "${SCENARIOS:-1,2,3,4,5,7}"
 }
 
 # Live 
