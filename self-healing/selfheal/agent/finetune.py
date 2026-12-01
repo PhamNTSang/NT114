@@ -38,9 +38,16 @@ def steps_per_round(episodes: int, steps_per_episode: int, n_steps: int) -> int:
 
 
 
-def main(rounds: int, episodes_per_round: int, steps_per_episode: int = 11) -> None:
+def parse_scenarios(text: str) -> tuple:
+    return tuple(int(s) for s in text.split(",") if s.strip())
+
+
+def main(rounds: int, episodes_per_round: int, steps_per_episode: int = 11,
+         scenarios: tuple = (1, 2, 3, 4, 5, 7)) -> None:
     rng = np.random.default_rng(0)
-    live = build_live_env(llm=True)
+    # 01/12: cho phep bo kich ban khong tiem duoc tren cum (KB1: Chaos Mesh 2.7.2 + preStop sleep)
+    live = build_live_env(llm=True, scenarios=scenarios)
+    print(f"[finetune] kich ban: {list(scenarios)}")
     venv = DummyVecEnv([lambda: ActionMasker(live, mask_fn)])
     model = MaskablePPO.load("models/current.zip", env=venv, device="cpu",
                              custom_objects={"n_steps": 64, "batch_size": 32, "learning_rate": 1e-4})
@@ -69,5 +76,6 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--rounds", type=int, default=3)
     ap.add_argument("--episodes-per-round", type=int, default=12)
+    ap.add_argument("--scenarios", default="1,2,3,4,5,7")
     a = ap.parse_args()
-    main(a.rounds, a.episodes_per_round)
+    main(a.rounds, a.episodes_per_round, scenarios=parse_scenarios(a.scenarios))

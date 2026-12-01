@@ -249,7 +249,7 @@ def build_live_env(llm: bool = True, locust_url: str = "http://localhost:8089", 
     from ..llm.rca import make_rca_client
 
     k8s = K8sState()
-    builder = ObservationBuilder(PromClient(kwargs.pop("prom_url", "http://localhost:9090")), k8s)
+    builder = ObservationBuilder(PromClient(kwargs.pop("prom_url", "http://localhost:9090"), strict=True), k8s)
     executor = ActionExecutor(k8s)
     executor.capture_baseline(SERVICES)
     rca = make_rca_client() if llm else None
