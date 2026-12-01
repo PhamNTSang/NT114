@@ -34,12 +34,21 @@ kubectl apply -f "$ROOT/kubernetes/ingress/ingress.yaml"
 kubectl -n online-boutique wait --for=condition=available deploy --all --timeout=600s
 
 echo "=== 7. Chaos Mesh  ==="
+# 2.8.9: ban 2.7.2 khong tiem duoc pod-failure (KB1) vao pod co preStop "sleep" (loi "must specify a handler type")
+CHAOS_MESH_VERSION=2.8.9
+# cum da cai ban cu: helm upgrade KHONG cap nhat CRD -> ap CRD cua ban moi truoc (cai moi thi helm tu cai CRD)
+if helm -n chaos-mesh status chaos-mesh >/dev/null 2>&1; then
+  CM_TMP="$(mktemp -d)"
+  helm pull chaos-mesh/chaos-mesh --version "$CHAOS_MESH_VERSION" --untar -d "$CM_TMP"
+  kubectl apply --server-side --force-conflicts -f "$CM_TMP/chaos-mesh/crds/"
+  rm -rf "$CM_TMP"
+fi
 MSYS_NO_PATHCONV=1 helm upgrade --install chaos-mesh chaos-mesh/chaos-mesh -n chaos-mesh --create-namespace \
   --set chaosDaemon.runtime=containerd \
   --set chaosDaemon.socketPath=/run/containerd/containerd.sock \
   --set controllerManager.replicaCount=1 \
   --set dashboard.create=false \
-    --version 2.7.2 --wait --timeout 20m
+  --version "$CHAOS_MESH_VERSION" --wait --timeout 20m
 
 echo "=== 8. Recording rules + Locust  ==="
 kubectl apply -f "$ROOT/monitoring/prometheus/selfheal-rules.yaml"
