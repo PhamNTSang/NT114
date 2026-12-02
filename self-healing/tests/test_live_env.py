@@ -83,6 +83,38 @@ def test_mttr_counts_from_detection_including_llm_time():
     assert le.from_detection(recovered, 0.0)["mttr_s"] == 60.0
 
 
+def test_wall_clock_mttr_uses_real_observation_times():
+    # EKS dot 2 (KB3 frontend 12:04): 5 buoc theo so buoc = 75 s, thuc te cac buoc cham hon
+    t_detect = 1000.0
+    obs = [1017.0, 1032.0, 1060.0, 1075.0, 1101.0, 1126.0, 1141.0]   # obs[0] = sau chan doan LLM 17 s
+    tr = le.EpisodeTracker(15, 300, 4, 1)
+    for healthy in [False] * 5 + [True] * 4:
+        tr.update(sla=healthy, healthy=healthy, replicas=1, proposed=0, executed=0)
+    assert tr.recovered and tr.streak_start == 5
+    step_based = le.from_detection(tr.metrics(), 17.0)["mttr_s"]                  # 17 + 5 x 15 = 92
+    wall = le.wall_clock_mttr(tr.recovered, tr.streak_start, obs, t_detect, 300)
+    assert step_based == 92.0 and wall == 126.0                                   # 1126 - 1000
+    out = le.with_wall_clock(le.from_detection(tr.metrics(), 17.0), wall)
+    assert out["mttr_s"] == 126.0 and out["mttr_step_s"] == 92.0
+    # khong hoi phuc -> bi chan o cua so 300 s nhu cach cu
+    assert le.wall_clock_mttr(False, 0, obs, t_detect, 300) == 300.0
+    # moi buoc dung 15 s -> hai cach tinh trung nhau
+    even = [1017.0 + 15 * k for k in range(7)]
+    assert le.wall_clock_mttr(True, 5, even, t_detect, 300) == step_based
+
+
+def test_window_is_wall_clock(monkeypatch):
+    env, clock = make_env([CALM], monkeypatch)
+    env.s = SimpleNamespace(**vars(SETTINGS), t_max_sec=300)
+    env.t_detect = 1000.0
+    tracker = le.EpisodeTracker(15, 300, 4, 1)
+    tracker.steps = 18                           # 18 x 15 = 270 s theo so buoc: chua het ...
+    clock.t = 1299.0
+    assert not env._window_over() and not tracker.truncated
+    clock.t = 1301.0                             # ... nhung dong ho that da qua 300 s -> dung
+    assert env._window_over() and not tracker.truncated
+
+
 def test_detection_flag(monkeypatch):
     env, _ = make_env([CALM, {**CALM, "anomaly": 0.8}], monkeypatch)
     env._wait_detection(timeout=180)

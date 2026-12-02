@@ -116,38 +116,72 @@ def learning_curves(tags: dict[str, str], window: int = 200) -> None:
     save(fig, "learning_curve")
 
 
-def finetune_rounds(root: str = "data/experience") -> pd.DataFrame:
-    """Su co Live cua EKS dot 2, doc tu nhan {"phase": "finetune", "round": k} ghi trong .npz."""
+# 02/12: EKS dot 2 co 2 lan chay fine-tune - lan dau (10:08) dung giua chung vi KB1 khong tiem duoc, model bi bo;
+# lan chinh bat dau 11:54. Su co cua ca hai deu mang nhan round = 1 (chua co ma lan chay) -> chi lay tu luc nay.
+EKS2_MAIN_RUN = "2026-12-01T11:54:00+07:00"
+KB_COLOR = {1: "#2a78d6", 2: "#eb6834", 3: "#d6336c", 4: "#7048e8", 5: "#1baf7a", 6: "#52514e", 7: "#eda100"}
+
+
+def finetune_rounds(root: str = "data/experience", ts_path: str = "data/live/timeseries.csv",
+                    since: str | None = EKS2_MAIN_RUN) -> pd.DataFrame:
+    """Su co Live cua lan fine-tune gan nhat, doc tu nhan {"phase": "finetune", "run": ..., "round": k} trong .npz.
+    Co ma lan chay ("run", tu 02/12) -> lay lan chay moi nhat; du lieu cu khong co -> loc theo gio bat dau `since`
+    (gio dau tien cua episode trong timeseries). Xep theo thoi gian."""
     rows = []
     for f in sorted(Path(root).glob("*.npz")):
         meta = json.loads(str(np.load(f, allow_pickle=False)["meta"]))
         if meta.get("phase") == "finetune" and meta.get("detected", True):   # bo luot loi tiem khong tac dung
             rows.append(meta)
-    return pd.DataFrame(rows)
+    df = pd.DataFrame(rows)
+    if df.empty:
+        return df
+    start = (pd.read_csv(ts_path).groupby("episode_id").ts.min() if Path(ts_path).exists()
+             else pd.Series(dtype=float))
+    df["t_start"] = df.episode_id.map(start)
+    if "run" in df and df["run"].notna().any():
+        df = df[df["run"] == df["run"].dropna().max()]
+    elif since:
+        df = df[df.t_start >= pd.Timestamp(since).timestamp()]
+    return df.sort_values(["round", "t_start"]).reset_index(drop=True)
 
 
 def finetune_progress(registry_path: str = "models/registry.json", root: str = "data/experience") -> None:
-    """Hinh C9.4: trai = MTTR Live theo vong fine-tune; phai = diem Sim cua tung phien ban."""
+    """Hinh C9.4. Trai: MTTR tung su co that theo thu tu, mau theo kich ban, vach chia vong (02/12: thay cot
+    MTTR trung binh theo vong - moi vong gap kich ban khac nhau nen trung binh vong khong so sanh duoc).
+    Phai: diem Sim cua tung phien ban (chi phi; MTTR/RSR ghi tren cot)."""
     eps = finetune_rounds(root)
     reg = json.loads(Path(registry_path).read_text())
-    fig, (a1, a2) = plt.subplots(1, 2, figsize=(9, 3.4))
+    fig, (a1, a2) = plt.subplots(1, 2, figsize=(10, 3.6), gridspec_kw={"width_ratios": [2.2, 1]})
     if not eps.empty:
-        g = eps.groupby("round").agg(mttr=("mttr_s", "mean"), rsr=("recovered", "mean"), n=("mttr_s", "size"))
-        a1.bar(g.index, g.mttr, color="#eb6834", width=0.6, edgecolor="white")
-        for r, row in g.iterrows():
-            a1.text(r, row.mttr, f"{row.mttr:.0f}s\nRSR {row.rsr:.0%}\nn={row.n:.0f}", ha="center",
-                    va="bottom", fontsize=8, color=INK_2)
-        a1.set_xticks(g.index, [f"Vòng {r}" for r in g.index])
-        a1.set_ylim(0, g.mttr.max() * 1.35)                  
-    a1.set_ylabel("MTTR Live trung bình (giây)")
-    a1.set_title("EKS đợt 2: sự cố thật theo vòng")
+        for k, r in eps.iterrows():
+            a1.bar(k, r.mttr_s, color=KB_COLOR.get(int(r.scenario), INK_2), width=0.72, edgecolor="white",
+                   alpha=1.0 if r.recovered else 0.35)
+            if not r.recovered:
+                a1.text(k, r.mttr_s / 2, "không\nhồi phục", ha="center", va="center", fontsize=7, color=INK)
+        top = eps.mttr_s.max() * 1.25
+        for rnd, g in eps.groupby("round"):
+            a1.text(g.index.to_numpy().mean(), top * 0.97, f"Vòng {rnd}", ha="center", va="top", fontsize=9)
+            if g.index.min() > 0:
+                a1.axvline(g.index.min() - 0.5, color=INK_2, lw=0.8, ls="--")
+        a1.set_ylim(0, top)
+        a1.set_xticks(range(len(eps)), [f"KB{int(s)}" for s in eps.scenario], rotation=90, fontsize=7.5)
+        a1.legend(handles=[plt.Rectangle((0, 0), 1, 1, color=KB_COLOR[s]) for s in sorted(set(eps.scenario))],
+                  labels=[SCENARIO_LABEL[s] for s in sorted(set(eps.scenario))], fontsize=7, ncol=4,
+                  loc="upper center", bbox_to_anchor=(0.5, -0.2))
+    a1.set_ylabel("MTTR Live (giây)")
+    a1.set_title(f"Sự cố thật trong fine-tune (n = {len(eps)})")
     vs = reg["versions"]
     colors = ["#1baf7a" if v["version"] == reg["current"] else "#2a78d6" for v in vs]
-    a2.bar(range(len(vs)), [v["score"]["mttr"] for v in vs], color=colors, width=0.6, edgecolor="white")
+    rc = [v["score"]["rc"] for v in vs]
+    a2.bar(range(len(vs)), rc, color=colors, width=0.6, edgecolor="white")
+    for i, v in enumerate(vs):
+        a2.text(i, rc[i], f"{rc[i]:.1f}\nMTTR {v['score']['mttr']:.1f}s\nRSR {v['score']['rsr']:.0%}",
+                ha="center", va="bottom", fontsize=7, color=INK_2)
+    a2.set_ylim(min(rc) * 0.9, max(rc) * 1.06)
     a2.set_xticks(range(len(vs)), [v["version"].replace("policy_", "") + ("\n(gốc)" if i == 0 else "")
                                    for i, v in enumerate(vs)])
-    a2.set_ylabel("MTTR Sim (giây)")
-    a2.set_title("Điểm Sim từng phiên bản (xanh lá = đang dùng)")
+    a2.set_ylabel("Chi phí Sim (replica·s)")
+    a2.set_title("Điểm Sim từng phiên bản\n(xanh lá = đang dùng)")
     for ax in (a1, a2):
         ax.grid(axis="x", visible=False)
     save(fig, "finetune_progress")

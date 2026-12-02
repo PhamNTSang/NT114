@@ -26,6 +26,22 @@ def from_detection(metrics: dict, llm_s: float) -> dict:
     return {**metrics, "mttr_s": float(metrics["mttr_s"]) + llm_s}
 
 
+def wall_clock_mttr(recovered: bool, streak_start: int, obs_times: list, t_detect: float,
+                    t_max_s: float) -> float:
+    """02/12: MTTR theo dong ho that, cung quy uoc voi ban theo buoc (moc = lan quan sat ngay truoc chuoi khoe,
+    obs_times[0] = quan sat dau tien sau chan doan). Ban theo buoc gia dinh moi buoc dung 15 s; EKS dot 2 do
+    duoc trung binh 16,2 s/buoc -> phan sau chan doan thap hon thuc te ~10%. Khong hoi phuc -> t_max_s."""
+    if not recovered:
+        return float(t_max_s)
+    return float(obs_times[streak_start] - t_detect)
+
+
+def with_wall_clock(metrics: dict, wall_mttr_s: float) -> dict:
+    """mttr_s = dong ho that (chi so chinh tu EKS dot 3); mttr_step_s = cach tinh cu (so buoc x 15 s + LLM),
+    giu de so voi EKS dot 1-2 va Sim (Sim moi buoc dung 15 s nen khong doi)."""
+    return {**metrics, "mttr_step_s": float(metrics["mttr_s"]), "mttr_s": float(wall_mttr_s)}
+
+
 class LiveK8sEnv(gym.Env):
     metadata = {"render_modes": []}
 
@@ -60,7 +76,8 @@ class LiveK8sEnv(gym.Env):
         self._wait_quiet()
         duration = int(self.np_random.integers(120, 241))
         t_inject = self.injector.inject(self.scenario, self.target, self.episode_id, duration)
-        self.ttd_s = self._wait_detection(timeout=180) - t_inject
+        self.t_detect = self._wait_detection(timeout=180)
+        self.ttd_s = self.t_detect - t_inject
         self.min_steps = duration // self.s.step_sec if self.scenario == 6 else 0
         base = self.executor.baseline_replicas.get(self.target, 1)
         self.tracker = EpisodeTracker(self.s.step_sec, self.s.t_max_sec, self.s.hold_steps, base)
@@ -74,6 +91,7 @@ class LiveK8sEnv(gym.Env):
             self.store.start(self.episode_id, {"scenario": self.scenario, "target": self.target,
                                                **self.tags})
         self.last_obs = self._observe()
+        self.obs_times = [time.time()]           # 02/12: gio that cua tung lan quan sat (MTTR dong ho that)
         self._next_tick = time.time() + self.s.step_sec
         info = {"scenario": self.scenario, "target": self.target, "ttd_s": self.ttd_s,
                 "rca": self.rca.category, "episode_id": self.episode_id}
@@ -154,6 +172,11 @@ class LiveK8sEnv(gym.Env):
                     timeout, self.episode_id)
         return time.time()
 
+    def _window_over(self) -> bool:
+        """02/12: cua so quan sat 300 s tinh tu luc phat hien theo dong ho that (buoc cham thi het som hon
+        so buoc x 15 s) - cung cua so cho moi phuong phap."""
+        return time.time() - self.t_detect >= self.s.t_max_sec
+
     def _diagnose(self):
         if not self.rca_client:
             return RCAResult.unknown("llm-off"), 0.0
@@ -204,6 +227,7 @@ class LiveK8sEnv(gym.Env):
         time.sleep(max(0.0, self._next_tick - time.time()))     
         self._next_tick += self.s.step_sec
         obs = self._observe()
+        self.obs_times.append(time.time())
         raw, v2 = self.last_raw, self.last_view
         sla = sla_ok(raw["lat_p99"], raw["err_rate"], self.s.slo_p99_ms, self.s.slo_err)
         healthy = sla and v2.bad_pods == 0
@@ -218,7 +242,7 @@ class LiveK8sEnv(gym.Env):
                                 unsafe=unsafe or cascade, t_max_s=self.s.t_max_sec, w=self.w)
         terminated = (cascade or not self.detected
                       or (self.tracker.recovered and self.tracker.steps >= self.min_steps))
-        truncated = (not terminated) and self.tracker.truncated
+        truncated = (not terminated) and (self.tracker.truncated or self._window_over())
         done = terminated or truncated
 
         self.recorder.write({**raw, "episode_id": self.episode_id, "phase": "incident",
@@ -235,7 +259,9 @@ class LiveK8sEnv(gym.Env):
                 "ttd_s": self.ttd_s, "rca_category": self.rca.category,
                 "rca_correct": self.rca.category == ROOT_CAUSE[self.scenario],
                 "rca_latency_s": self.rca_latency, "detected": self.detected,
-                **from_detection(self.tracker.metrics(), self.rca_latency)}
+                **with_wall_clock(from_detection(self.tracker.metrics(), self.rca_latency),
+                                  wall_clock_mttr(self.tracker.recovered, self.tracker.streak_start,
+                                                  self.obs_times, self.t_detect, self.s.t_max_sec))}
             if self.store:
                 # khong phat hien = khong co su co -> khong dung lam bai mau thanh cong cho BC
                 self.store.finish(success=self.tracker.recovered and self.detected,
