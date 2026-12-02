@@ -265,8 +265,9 @@ cmd_live_campaign() {   # live-campaign METHOD
   mkdir -p logs
   bash baselines/switch.sh "$mode"
 
+  # 02/12: them KB6 (tai dot bien) - can cho muc tieu du bao chu dong va so sanh KEDA/HPA tren cum that
   printf '\n' | "$PY" -m selfheal.experiments.run_campaign --mode live --method "$method" \
-    --reps "${REPS:-5}" --scenarios 1,2,3,4,5,7 2>&1 | tee -a "logs/live_$method.log"
+    --reps "${REPS:-5}" --scenarios "${SCENARIOS:-1,2,3,4,5,6,7}" 2>&1 | tee -a "logs/live_$method.log"
 }
 
 cmd_live_all() {
@@ -274,6 +275,20 @@ cmd_live_all() {
   for m in native hpa keda rule hybrid; do
     cmd_live_campaign "$m"
   done
+}
+
+# 02/12: muc tieu 5 (du bao chu dong) - hybrid TAT canh bao du bao, chi KB6, cung seed/dich vu voi
+# 'live-campaign hybrid' -> so TTD ghep cap (analyze: results/forecast_ttd.csv). File rieng live_hybrid_nofc.csv,
+# bang/hinh chinh chi doc dong khong co tag nen khong bi tron.
+cmd_live_nofc() {
+  need_cmd kubectl
+  need_real_run
+  need_llm_key
+  use_prom
+  mkdir -p logs
+  bash baselines/switch.sh native
+  printf '\n' | "$PY" -m selfheal.experiments.run_campaign --mode live --method hybrid --tag _nofc --no-forecast \
+    --reps "${REPS:-5}" --scenarios 6 2>&1 | tee -a "logs/live_hybrid_nofc.log"
 }
 
 # image, deploy, demo 
@@ -436,8 +451,9 @@ Du lieu, hieu chinh, du bao, fine-tune:
   finetune            fine-tune online (can GROQ_API_KEY); ROUNDS, EPISODES
 
 Live, deploy, demo:
-  live-campaign M     chien dich Live cho M = native|hpa|keda|rule|hybrid; REPS mac dinh 5
+  live-campaign M     chien dich Live cho M = native|hpa|keda|rule|hybrid; REPS mac dinh 5, SCENARIOS mac dinh 1-7
   live-all            lan luot native hpa keda rule hybrid
+  live-nofc           hybrid tat du bao, chi KB6 x REPS (5) - so TTD co/khong du bao; chay sau 'live-campaign hybrid'
   image               docker build + kind load (IMAGE mac dinh hoangphuc858903/selfheal:dev)
   deploy              rbac + secret + controller.yaml + set image (can GROQ_API_KEY)
   demo                tiem su co; SCENARIO (mac dinh 3), TARGET (mac dinh frontend); cho cum on dinh truoc
@@ -478,6 +494,7 @@ case "$cmd" in
   finetune)       cmd_finetune ;;
   live-campaign)  cmd_live_campaign "$@" ;;
   live-all)       cmd_live_all ;;
+  live-nofc)      cmd_live_nofc ;;
   image)          cmd_image ;;
   deploy)         cmd_deploy ;;
   demo)           cmd_demo ;;
