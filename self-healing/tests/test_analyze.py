@@ -36,6 +36,20 @@ def test_rca_only_for_methods_using_llm():
     assert pd.isna(s.loc[("sim", "native"), "RCA"]) and pd.isna(s.loc[("sim", "rl_nollm"), "RCA"])
 
 
+def test_forecast_ttd_pairs_by_rep_only_kb6_live_hybrid():
+    from selfheal.experiments.analyze import forecast_ttd
+
+    def row(tag, rep, ttd, scenario=6, mode="live", method="hybrid"):
+        return {"mode": mode, "method": method, "tag": tag, "rep": rep, "scenario": scenario, "ttd_s": ttd}
+    rows = [row("", r, 20.0 + r) for r in range(5)] + [row("_nofc", r, 40.0 + r) for r in range(5)]
+    rows += [row("", 0, 999.0, scenario=3), row("", 0, 999.0, method="rule"), row("_nofc", 0, 1.0, mode="sim")]
+    out = forecast_ttd(pd.DataFrame(rows)).iloc[0]
+    assert out.n_pairs == 5 and out.pairs_earlier_with_forecast == 5
+    assert out.ttd_forecast_mean == 22.0 and out.ttd_noforecast_mean == 42.0
+    assert round(out.p_value, 4) == round(1 / 32, 4)           # ca 5 cap som hon -> p nho nhat voi n = 5
+    assert forecast_ttd(pd.DataFrame([row("", 0, 20.0)])).empty  # chua chay live-nofc -> bo qua
+
+
 def test_ablation_tests_paired_with_full():
     from selfheal.experiments.analyze import ablation_tests
     df = pd.DataFrame(_rows("rl", "_full", 10) + _rows("rl", "_nobc", 10) + _rows("rl", "_nollm", 30))

@@ -92,17 +92,38 @@ def ablation_tests(df: pd.DataFrame, full: str = "_full") -> pd.DataFrame:
     return out.round(4)
 
 
+def forecast_ttd(df: pd.DataFrame, scenario: int = 6, tag: str = "_nofc") -> pd.DataFrame:
+    """Muc tieu 5 (02/12): TTD cua hybrid tren cum that co / khong co canh bao du bao o KB6 (tai dot bien).
+    Ghep cap theo rep: 'live-nofc' dung cung seed va dich vu voi 'live-campaign hybrid'. Wilcoxon mot phia
+    (co du bao phat hien som hon). Voi n = 5, p nho nhat co the la 1/32 ~ 0,031 (ca 5 cap deu som hon)."""
+    d = df[(df["mode"] == "live") & (df.method == "hybrid") & (df.scenario == scenario)]
+    if tag not in set(d.tag):
+        return pd.DataFrame()
+    a, b = d[d.tag == ""].set_index("rep")["ttd_s"].align(d[d.tag == tag].set_index("rep")["ttd_s"], join="inner")
+    if a.empty:
+        return pd.DataFrame()
+    diff = a - b
+    p = 1.0 if (diff == 0).all() else wilcoxon(a, b, alternative="less").pvalue
+    return pd.DataFrame([{"scenario": scenario, "n_pairs": len(a), "ttd_forecast_mean": a.mean(),
+                          "ttd_noforecast_mean": b.mean(), "ttd_forecast_median": a.median(),
+                          "ttd_noforecast_median": b.median(), "diff_mean": diff.mean(),
+                          "pairs_earlier_with_forecast": int((diff < 0).sum()), "p_value": p}]).round(4)
+
+
 def main() -> None:
     df = load()
     out = Path("results")
     s, sc, sig, abl = summary(df), per_scenario(df), significance(df), ablation_tests(df)
+    fttd = forecast_ttd(df)
     s.to_csv(out / "summary.csv")
     sc.to_csv(out / "per_scenario_mttr.csv")
     sig.to_csv(out / "significance.csv", index=False)
     if not abl.empty:
         abl.to_csv(out / "ablation_significance.csv", index=False)
+    if not fttd.empty:
+        fttd.to_csv(out / "forecast_ttd.csv", index=False)
     (out / "summary.tex").write_text(s.to_latex(float_format="%.2f"), encoding="utf-8")
-    print(s, "\n\n", sc, "\n\n", sig, "\n\n", abl, sep="")
+    print(s, "\n\n", sc, "\n\n", sig, "\n\n", abl, "\n\n", fttd, sep="")
 
 
 if __name__ == "__main__":
