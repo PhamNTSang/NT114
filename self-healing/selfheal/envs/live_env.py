@@ -61,6 +61,7 @@ class LiveK8sEnv(gym.Env):
         self.last_raw, self.last_view, self.last_obs = {}, None, None
         self.tags: dict = {}
         self.detected = True
+        self.preflight_problems: list = []
 
     #  reset 
     def reset(self, *, seed=None, options=None):
@@ -71,20 +72,27 @@ class LiveK8sEnv(gym.Env):
         self.episode_id = uuid.uuid4().hex
         self.injector.cleanup_all()
         self.executor.restore_baseline()
-        self._wait_steady()
-        self._record_baseline(steps=4)
-        self._wait_quiet()
         duration = int(self.np_random.integers(120, 241))
-        t_inject = self.injector.inject(self.scenario, self.target, self.episode_id, duration)
-        self.t_detect = self._wait_detection(timeout=180)
-        self.ttd_s = self.t_detect - t_inject
+        self.preflight_problems = self._prepare_injection()
+        if self.preflight_problems:
+            # 02/12: cum van hong sau 3 lan -> KHONG tiem; episode ket thuc sau 1 buoc NO_OP, khong ghi ket qua
+            # (run_campaign bo qua nhu luot khong phat hien) -> chay lai lenh de chay bu
+            log.warning("BO QUA episode %s (KB%s %s): cum chua san sang sau 3 lan (%s) - KHONG tiem loi, "
+                        "chay lai lenh de chay bu", self.episode_id, self.scenario, self.target,
+                        "; ".join(self.preflight_problems))
+            self.detected, self.t_detect, self.ttd_s, duration = False, time.time(), 0.0, 0
+        else:
+            t_inject = self.injector.inject(self.scenario, self.target, self.episode_id, duration)
+            self.t_detect = self._wait_detection(timeout=180)
+            self.ttd_s = self.t_detect - t_inject
         self.min_steps = duration // self.s.step_sec if self.scenario == 6 else 0
         base = self.executor.baseline_replicas.get(self.target, 1)
         self.tracker = EpisodeTracker(self.s.step_sec, self.s.t_max_sec, self.s.hold_steps, base)
         self.k8s.adjusts[self.target] = 0
         self.cooldown_until: dict = {}
         self.last_action_ts, self.last_action, self.high_err_steps = 0.0, Action.NO_OP, 0
-        self.rca, self.rca_latency = self._diagnose()
+        self.rca, self.rca_latency = ((RCAResult.unknown("preflight-skip"), 0.0) if self.preflight_problems
+                                      else self._diagnose())
        
         self.tracker.t_max_s = max(self.s.step_sec, self.s.t_max_sec - self.rca_latency)
         if self.store:
@@ -143,6 +151,51 @@ class LiveK8sEnv(gym.Env):
                         ", ".join(why), self.episode_id)
         return not why
 
+    def _preflight(self) -> list:
+        """02/12: dieu kien BAT BUOC truoc khi tiem. EKS dot 2 luc 12:49: loi mang cua luot truoc chua go het,
+        4 lan doc nen co p99 10000 ms, 0,07 req/s, loi 80-100%; lan doc cuoi Prometheus khong co so lieu (toan
+        0) nen _wait_quiet tuong la yen va van tiem. Dung trung vi 4 lan doc nen (1 lan P99 vot do nhieu khong
+        chan) + 1 lan doc ngay luc nay (bat truong hop khong co traffic / khong co so lieu) + pod moi dich vu."""
+        rows = getattr(self, "_baseline_rows", []) or [{}]
+        med = {k: float(np.median([r.get(k, 0.0) for r in rows])) for k in ("rps", "err_rate", "lat_p99")}
+        out = []
+        if med["rps"] < self.s.preflight_min_rps:
+            out.append(f"tai nen {med['rps']:.1f} req/s < {self.s.preflight_min_rps:g}")
+        if med["err_rate"] > self.s.slo_err:
+            out.append(f"ty le loi nen {med['err_rate']:.1%}")
+        if med["lat_p99"] > self.s.slo_p99_ms:
+            out.append(f"p99 nen {med['lat_p99']:.0f} ms")
+        now = self.builder.metrics(self.target)
+        if now["rps"] < self.s.preflight_min_rps:
+            out.append(f"ngay truoc khi tiem chi {now['rps']:.1f} req/s (khong co traffic/so lieu)")
+        for dep in SERVICES:
+            v = self.k8s.view(dep)
+            if v.ready < v.replicas or v.bad_pods:
+                out.append(f"{dep} {v.ready}/{v.replicas} pod san sang, {v.bad_pods} pod loi")
+        return out
+
+    def _prepare_injection(self, attempts: int = 3) -> list:
+        """Cho yen -> do nen -> kiem tra. Lan 2: do lai (nhieu P99 thuong het sau ~1 phut). Lan 3: don lai va
+        khoi dong lai pod cua MOI dich vu - loi con sot (vd tc netem trong network namespace cua pod) khong hien
+        o trang thai pod, va co the do episode cuoi cua lan chay truoc (phuong phap khac, process khac) de lai nen
+        khong biet chac dich vu nao. Tra ve danh sach van de con lai (rong = duoc tiem)."""
+        problems = []
+        for attempt in range(attempts):
+            if attempt == attempts - 1 and attempt > 0:
+                self.injector.cleanup_all()
+                self.executor.restore_baseline()
+                for dep in SERVICES:
+                    log.warning("Khoi dong lai pod %s truoc khi tiem: %s", dep, self.executor.restart_all_pods(dep))
+            self._wait_steady()
+            self._record_baseline(steps=4)
+            self._wait_quiet()
+            problems = self._preflight()
+            if not problems:
+                return []
+            log.warning("Chua tiem episode %s (lan %d/%d): %s", self.episode_id, attempt + 1, attempts,
+                        "; ".join(problems))
+        return problems
+
     def _record_baseline(self, steps: int) -> None:
         rows = []
         for i in range(steps):
@@ -155,6 +208,7 @@ class LiveK8sEnv(gym.Env):
                                  "ready_ratio": v.ready / max(v.replicas, 1),
                                  "bad_pod_ratio": v.bad_pods / max(v.replicas, 1)})
             time.sleep(self.s.step_sec)
+        self._baseline_rows = rows
         keys = ["rps", "lat_p99", "err_rate", "tgt_cpu", "tgt_mem"]
         self.baseline_metrics = {k: round(float(np.median([r.get(k, 0.0) for r in rows])), 4) for k in keys}
 
@@ -259,6 +313,7 @@ class LiveK8sEnv(gym.Env):
                 "ttd_s": self.ttd_s, "rca_category": self.rca.category,
                 "rca_correct": self.rca.category == ROOT_CAUSE[self.scenario],
                 "rca_latency_s": self.rca_latency, "detected": self.detected,
+                "skipped": "; ".join(self.preflight_problems),
                 **with_wall_clock(from_detection(self.tracker.metrics(), self.rca_latency),
                                   wall_clock_mttr(self.tracker.recovered, self.tracker.streak_start,
                                                   self.obs_times, self.t_detect, self.s.t_max_sec))}

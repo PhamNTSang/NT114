@@ -270,6 +270,13 @@ cmd_live_campaign() {   # live-campaign METHOD
     --reps "${REPS:-5}" --scenarios "${SCENARIOS:-1,2,3,4,5,6,7}" 2>&1 | tee -a "logs/live_$method.log"
 }
 
+# 02/12: tim nguyen nhan P99 nhieu - doc lai MINUTES phut gan nhat tu Prometheus (CPU bi bop theo container,
+# steal theo node, luc P99 vot so voi binh thuong) -> data/diag/p99_*.csv/.json. Can 'pf'. Khong tac dong cum.
+cmd_diag() {
+  use_prom
+  "$PY" -m selfheal.experiments.diag_p99 --prom "$PROMETHEUS_URL" --minutes "${MINUTES:-60}"
+}
+
 cmd_live_all() {
   local m
   for m in native hpa keda rule hybrid; do
@@ -454,6 +461,7 @@ Live, deploy, demo:
   live-campaign M     chien dich Live cho M = native|hpa|keda|rule|hybrid; REPS mac dinh 5, SCENARIOS mac dinh 1-7
   live-all            lan luot native hpa keda rule hybrid
   live-nofc           hybrid tat du bao, chi KB6 x REPS (5) - so TTD co/khong du bao; chay sau 'live-campaign hybrid'
+  diag                do CPU bi bop / steal luc P99 vot trong MINUTES (60) phut gan nhat -> data/diag/ (can pf)
   image               docker build + kind load (IMAGE mac dinh hoangphuc858903/selfheal:dev)
   deploy              rbac + secret + controller.yaml + set image (can GROQ_API_KEY)
   demo                tiem su co; SCENARIO (mac dinh 3), TARGET (mac dinh frontend); cho cum on dinh truoc
@@ -495,6 +503,7 @@ case "$cmd" in
   live-campaign)  cmd_live_campaign "$@" ;;
   live-all)       cmd_live_all ;;
   live-nofc)      cmd_live_nofc ;;
+  diag)           cmd_diag ;;
   image)          cmd_image ;;
   deploy)         cmd_deploy ;;
   demo)           cmd_demo ;;

@@ -87,3 +87,23 @@ def test_finetune_figure_uses_latest_run_id(tmp_path):
     pd.DataFrame(ts).to_csv(tmp_path / "ts.csv", index=False)
     eps = finetune_rounds(str(tmp_path), str(tmp_path / "ts.csv"))
     assert list(eps.episode_id) == ["b", "c"]
+
+
+def test_finetune_figure_marks_excluded_episode(tmp_path):
+    # 02/12: luot KB2 currencyservice 12:57 (cum hong truoc khi tiem) bi loai khoi so lieu chinh nhung van hien
+    import pandas as pd
+    from selfheal.experiments.plots import finetune_rounds
+    t = pd.Timestamp("2026-12-01T11:54:00+07:00").timestamp()
+    ts = [_episode(tmp_path, "ok", 1, t + 100), _episode(tmp_path, "nhiem", 1, t + 200, scenario=2)]
+    pd.DataFrame(ts).to_csv(tmp_path / "ts.csv", index=False)
+    pd.DataFrame([{"episode_id": "nhiem", "phase": "finetune", "criterion": "x", "evidence": "y"}]).to_csv(
+        tmp_path / "ex.csv", index=False)
+    eps = finetune_rounds(str(tmp_path), str(tmp_path / "ts.csv"), excluded_path=str(tmp_path / "ex.csv"))
+    assert list(eps.episode_id) == ["ok", "nhiem"] and list(eps.excluded) == [False, True]
+
+
+def test_real_exclusion_list_is_well_formed():
+    import pandas as pd
+    ex = pd.read_csv("excluded_episodes.csv")
+    assert {"episode_id", "phase", "decided", "criterion", "evidence"} <= set(ex.columns)
+    assert ex.episode_id.is_unique and ex.criterion.str.len().min() > 20 and ex.evidence.str.len().min() > 20

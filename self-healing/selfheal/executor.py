@@ -114,6 +114,17 @@ class ActionExecutor:
         rev = (target.metadata.annotations or {}).get("deployment.kubernetes.io/revision")
         return f"rolled back to revision {rev}"
 
+    def restart_all_pods(self, dep: str) -> str:
+        """02/12: chi dung de DON CUM giua cac episode (LiveEnv), khong phai hanh dong cua agent. Xoa pod (khong
+        doi template) -> pod moi co network namespace moi, xoa loi mang con sot; khong tao revision moi nen khong
+        anh huong ROLLBACK / recent_rollout."""
+        if self.s.dry_run:
+            return f"dry-run restart_all_pods {dep}"
+        pods = [p.metadata.name for p in self.k8s.pods(dep)]
+        for pod in pods:
+            self.core.delete_namespaced_pod(pod, self.s.namespace, grace_period_seconds=5)
+        return f"deleted {len(pods)} pod cua {dep}"
+
     # ---------- trang thai nen giua cac episode ----------
     def capture_baseline(self, deployments) -> None:
         for dep in deployments:

@@ -122,11 +122,20 @@ EKS2_MAIN_RUN = "2026-12-01T11:54:00+07:00"
 KB_COLOR = {1: "#2a78d6", 2: "#eb6834", 3: "#d6336c", 4: "#7048e8", 5: "#1baf7a", 6: "#52514e", 7: "#eda100"}
 
 
+EXCLUDED_PATH = "excluded_episodes.csv"
+
+
+def excluded_ids(path: str = EXCLUDED_PATH) -> set:
+    """02/12: luot bi loai khoi so lieu chinh theo tieu chi khach quan (ly do + bang chung trong file).
+    Khong xoa du lieu goc; hinh/bang van hien luot do (danh dau) va bao kem so khi tinh ca luot do."""
+    return set(pd.read_csv(path).episode_id) if Path(path).exists() else set()
+
+
 def finetune_rounds(root: str = "data/experience", ts_path: str = "data/live/timeseries.csv",
-                    since: str | None = EKS2_MAIN_RUN) -> pd.DataFrame:
+                    since: str | None = EKS2_MAIN_RUN, excluded_path: str = EXCLUDED_PATH) -> pd.DataFrame:
     """Su co Live cua lan fine-tune gan nhat, doc tu nhan {"phase": "finetune", "run": ..., "round": k} trong .npz.
     Co ma lan chay ("run", tu 02/12) -> lay lan chay moi nhat; du lieu cu khong co -> loc theo gio bat dau `since`
-    (gio dau tien cua episode trong timeseries). Xep theo thoi gian."""
+    (gio dau tien cua episode trong timeseries). Xep theo thoi gian. Cot `excluded`: luot nam trong danh sach loai."""
     rows = []
     for f in sorted(Path(root).glob("*.npz")):
         meta = json.loads(str(np.load(f, allow_pickle=False)["meta"]))
@@ -142,6 +151,7 @@ def finetune_rounds(root: str = "data/experience", ts_path: str = "data/live/tim
         df = df[df["run"] == df["run"].dropna().max()]
     elif since:
         df = df[df.t_start >= pd.Timestamp(since).timestamp()]
+    df = df.assign(excluded=df.episode_id.isin(excluded_ids(excluded_path)))
     return df.sort_values(["round", "t_start"]).reset_index(drop=True)
 
 
@@ -154,6 +164,12 @@ def finetune_progress(registry_path: str = "models/registry.json", root: str = "
     fig, (a1, a2) = plt.subplots(1, 2, figsize=(10, 3.6), gridspec_kw={"width_ratios": [2.2, 1]})
     if not eps.empty:
         for k, r in eps.iterrows():
+            if r.excluded:          # cum hong san truoc khi tiem (excluded_episodes.csv) - van hien, danh dau ro
+                a1.bar(k, r.mttr_s, color="white", width=0.72, edgecolor=INK_2, hatch="//", linewidth=0.8)
+                a1.text(k, r.mttr_s / 2, "loại: cụm hỏng trước khi tiêm", ha="center", va="center",
+                        rotation=90, fontsize=6.5, color=INK,
+                        bbox={"facecolor": "white", "edgecolor": "none", "pad": 1})
+                continue
             a1.bar(k, r.mttr_s, color=KB_COLOR.get(int(r.scenario), INK_2), width=0.72, edgecolor="white",
                    alpha=1.0 if r.recovered else 0.35)
             if not r.recovered:
@@ -169,7 +185,8 @@ def finetune_progress(registry_path: str = "models/registry.json", root: str = "
                   labels=[SCENARIO_LABEL[s] for s in sorted(set(eps.scenario))], fontsize=7, ncol=4,
                   loc="upper center", bbox_to_anchor=(0.5, -0.2))
     a1.set_ylabel("MTTR Live (giây)")
-    a1.set_title(f"Sự cố thật trong fine-tune (n = {len(eps)})")
+    n_ex = int(eps["excluded"].sum()) if not eps.empty else 0
+    a1.set_title(f"Sự cố thật trong fine-tune (n = {len(eps) - n_ex}" + (f", loại {n_ex})" if n_ex else ")"))
     vs = reg["versions"]
     colors = ["#1baf7a" if v["version"] == reg["current"] else "#2a78d6" for v in vs]
     rc = [v["score"]["rc"] for v in vs]
