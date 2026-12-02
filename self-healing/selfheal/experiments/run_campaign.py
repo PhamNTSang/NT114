@@ -67,8 +67,9 @@ def main(a) -> None:
             m = run_episode(env, policy, s, seed=seed, target=target)     # Sim: chon profile cua target
             if not should_record(m):
                 skipped += 1
-                print(f"[{a.method}] s{s} rep{rep}: KHONG phat hien su co sau 180s (TTD {m['ttd_s']:.0f}s)"
-                      f" - KHONG ghi, chay lai lenh nay de chay bu", flush=True)
+                why = (f"cum chua san sang, KHONG tiem ({m['skipped']})" if m.get("skipped")
+                       else f"KHONG phat hien su co sau 180s (TTD {m['ttd_s']:.0f}s)")
+                print(f"[{a.method}] s{s} rep{rep}: {why} - KHONG ghi, chay lai lenh nay de chay bu", flush=True)
                 continue
             row = {"mode": a.mode, "method": a.method, "tag": a.tag, "rep": rep, "seed": seed, **m}
             if writer is None:
@@ -81,7 +82,8 @@ def main(a) -> None:
                   f"scr={m['scr']:.2f}", flush=True)
     f.close()
     if skipped:
-        print(f">>> {skipped} su co khong phat hien duoc, chua ghi. Chay lai dung lenh nay de chay bu.")
+        print(f">>> {skipped} su co khong phat hien duoc hoac bi bo qua (cum chua san sang), chua ghi. "
+              "Chay lai dung lenh nay de chay bu.")
 
 
 if __name__ == "__main__":

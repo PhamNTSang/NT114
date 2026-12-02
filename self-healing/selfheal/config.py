@@ -26,6 +26,9 @@ class Settings:
     max_replicas: int = int(_get("MAX_REPLICAS", "5"))
     max_resource_adjusts: int = int(_get("MAX_RESOURCE_ADJUSTS", "2"))
     anomaly_threshold: float = float(_get("ANOMALY_THRESHOLD", "0.7"))
+    # 02/12 (chi LiveEnv): tai nen toi thieu truoc khi tiem loi. Locust 30 user ~ 18 req/s (EKS dot 1-2, kind)
+    # -> duoi 50% la cum dang hong hoac Prometheus khong co so lieu (EKS dot 2, 12:49: 0,07 req/s, loi 80-100%)
+    preflight_min_rps: float = float(_get("PREFLIGHT_MIN_RPS", "9"))
     llm_backend: str = _get("LLM_BACKEND", "groq")            # groq | claude | ollama | off
     llm_model: str = _get("LLM_MODEL", "openai/gpt-oss-120b")
     llm_fallback_model: str = _get("LLM_FALLBACK_MODEL", "openai/gpt-oss-20b")
