@@ -23,7 +23,7 @@
   "mem_leak_per_step": 0.45700658162434893,
   "spike_mult": 4.0,
   "cluster_free_cores": 1.5,
-  "llm_accuracy": 0.9090909090909091,
+  "llm_accuracy": 0.8636363636363636,
   "obs_noise": 0.03,
   "forecast_noise": 0.1,
   "profiles": {
