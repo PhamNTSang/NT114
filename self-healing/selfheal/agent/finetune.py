@@ -1,4 +1,5 @@
 import argparse
+import time
 
 import numpy as np
 from sb3_contrib import MaskablePPO
@@ -55,8 +56,10 @@ def main(rounds: int, episodes_per_round: int, steps_per_episode: int = 11,
     old = load_live_demos("data/experience")
     n_new = steps_per_round(episodes_per_round, steps_per_episode, model.n_steps)
     print(f"[finetune] {rounds} vong x {n_new} buoc (~{n_new / steps_per_episode:.0f} su co/vong)")
+    run = time.strftime("%Y%m%d-%H%M")      # 02/12: ma lan chay - EKS dot 2 co 2 lan chay cung nhan round = 1
+    print(f"[finetune] ma lan chay: {run}")
     for r in range(rounds):
-        live.tags = {"phase": "finetune", "round": r + 1}    
+        live.tags = {"phase": "finetune", "run": run, "round": r + 1}
         model.learn(total_timesteps=n_new, reset_num_timesteps=False)
         if old:
             bc_pretrain(model, sample_old(old, int(n_new * 3 / 7), rng), epochs=3, lr=1e-5,
