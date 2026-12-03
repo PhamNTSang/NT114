@@ -16,16 +16,18 @@ STEP = 15
 QUERIES = {
     "p99": "selfheal:ingress_latency_p99_ms:1m",
     "rps": "selfheal:ingress_rps:1m",
-    # ty le chu ky 100 ms bi bop CPU, theo container (cAdvisor qua kubelet)
-    "throttle": ('sum by (container) (rate(container_cpu_cfs_throttled_periods_total{namespace="online-boutique",'
-                 'container!="",container!="POD"}[1m])) / clamp_min(sum by (container) (rate('
-                 'container_cpu_cfs_periods_total{namespace="online-boutique",container!="",container!="POD"}[1m])),'
-                 ' 1e-9)'),
+    # ty le chu ky 100 ms bi bop CPU, theo DEPLOYMENT (cAdvisor qua kubelet). 03/12: Online Boutique dat ten moi
+    # container la "server" -> gom theo container lan 10 dich vu vao 1 chuoi; lay ten deployment tu ten pod
+    "throttle": ('sum by (deployment) (label_replace(rate(container_cpu_cfs_throttled_periods_total{'
+                 'namespace="online-boutique",container!="",container!="POD"}[1m]), "deployment", "$1", "pod", '
+                 '"^(.+)-[a-z0-9]+-[a-z0-9]+$")) / clamp_min(sum by (deployment) (label_replace(rate('
+                 'container_cpu_cfs_periods_total{namespace="online-boutique",container!="",container!="POD"}[1m]), '
+                 '"deployment", "$1", "pod", "^(.+)-[a-z0-9]+-[a-z0-9]+$")), 1e-9)'),
     # ty le CPU bi hypervisor lay lai, theo node (node-exporter)
     "steal": 'avg by (instance) (rate(node_cpu_seconds_total{mode="steal"}[1m]))',
     "node_busy": 'avg by (instance) (1 - rate(node_cpu_seconds_total{mode="idle"}[1m]))',
 }
-LABEL = {"throttle": "container", "steal": "instance", "node_busy": "instance"}
+LABEL = {"throttle": "deployment", "steal": "instance", "node_busy": "instance"}
 
 
 def fetch(prom: str, minutes: float, end: float | None = None) -> pd.DataFrame:
