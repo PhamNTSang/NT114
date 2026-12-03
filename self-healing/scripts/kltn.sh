@@ -126,7 +126,14 @@ cmd_analyze() {
   "$PY" -m selfheal.experiments.plots
 }
 
-cmd_sim_all() {    
+# 03/12: ve lai moi hinh cua bao cao tien do vao report/figures/ (plots.py: 6 hinh tu results/ + models/;
+# report_figures.py: so do vong lap, KB3 tren kind, 3 hinh EKS dot 2). Khong can cum.
+cmd_figures() {
+  "$PY" -m selfheal.experiments.plots
+  "$PY" -m selfheal.experiments.report_figures
+}
+
+cmd_sim_all() {
   cmd_test
   cmd_train
   cmd_promote bc_s0
@@ -443,6 +450,7 @@ Sim (khong can cum):
   ablation            huan luyen abl_nollm va abl_nofc
   sim-campaign        6 phuong phap + 3 ablation; REPS mac dinh 15
   analyze             analyze + plots
+  figures             ve lai moi hinh bao cao tien do -> report/figures/ (plots + report_figures, khong can cum)
   sim-all             test -> train -> promote bc_s0 -> ablation -> sim-campaign -> analyze
 
 Cum kind va port-forward:
@@ -491,6 +499,7 @@ case "$cmd" in
   ablation)       cmd_ablation ;;
   sim-campaign)   cmd_sim_campaign ;;
   analyze)        cmd_analyze ;;
+  figures)        cmd_figures ;;
   sim-all)        cmd_sim_all ;;
   local-up)       cmd_local_up ;;
   pf)             cmd_pf ;;
