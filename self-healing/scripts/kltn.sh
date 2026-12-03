@@ -47,7 +47,32 @@ need_real_run() {  # DRY_RUN=true
   fi
 }
 
-use_prom() {      
+# 03/12: kiem tra cai dat do truoc chien dich Live - buoi chay thu kind can export SLO_P99_MS=305 va
+# PREFLIGHT_MIN_RPS=1000; neu con sot trong cua so khi chay EKS (SLO 200) thi so lieu dot 3 sai ma khong bao loi.
+check_live_settings() {
+  local ctx cm mine="${SLO_P99_MS:-200}"
+  ctx="$(kubectl config current-context 2>/dev/null || true)"
+  cm="$(kubectl -n selfheal get configmap selfheal-config -o jsonpath='{.data.SLO_P99_MS}' 2>/dev/null || true)"
+  echo ">>> context=$ctx | SLO LiveEnv=${mine} ms, ConfigMap cum=${cm:-?} ms | PREFLIGHT_MIN_RPS=${PREFLIGHT_MIN_RPS:-9}" \
+       "| STEP_SEC=${STEP_SEC:-15} T_MAX_SEC=${T_MAX_SEC:-300} | SCENARIOS=${SCENARIOS:-1,2,3,4,5,6,7} REPS=${REPS:-5}"
+  if [ -n "$cm" ] && [ "${cm%.*}" != "${mine%.*}" ]; then
+    echo "LOI: SLO_P99_MS cua LiveEnv ($mine) khac SLO cua cum ($cm). Tren EKS: unset SLO_P99_MS; tren kind: export SLO_P99_MS=$cm" >&2
+    exit 1
+  fi
+  if [ "${ALLOW_TEST_SETTINGS:-}" != "1" ]; then
+    local bad="" names=""
+    if [ "${PREFLIGHT_MIN_RPS:-9}" != "9" ]; then bad="$bad PREFLIGHT_MIN_RPS=$PREFLIGHT_MIN_RPS"; names="$names PREFLIGHT_MIN_RPS"; fi
+    if [ "${STEP_SEC:-15}" != "15" ]; then bad="$bad STEP_SEC=$STEP_SEC"; names="$names STEP_SEC"; fi
+    if [ "${T_MAX_SEC:-300}" != "300" ]; then bad="$bad T_MAX_SEC=$T_MAX_SEC"; names="$names T_MAX_SEC"; fi
+    if [ "${HEALTHY_HOLD_SEC:-60}" != "60" ]; then bad="$bad HEALTHY_HOLD_SEC=$HEALTHY_HOLD_SEC"; names="$names HEALTHY_HOLD_SEC"; fi
+    if [ -n "$bad" ]; then
+      echo "LOI: cai dat khac giao thuc:$bad (chi de chay thu: them ALLOW_TEST_SETTINGS=1). Chay: unset$names" >&2
+      exit 1
+    fi
+  fi
+}
+
+use_prom() {
   export PROMETHEUS_URL="${PROMETHEUS_URL:-http://localhost:9090}"
 }
 
@@ -269,6 +294,7 @@ cmd_live_campaign() {   # live-campaign METHOD
     need_llm_key
   fi
   use_prom
+  check_live_settings
   mkdir -p logs
   bash baselines/switch.sh "$mode"
 
@@ -299,6 +325,7 @@ cmd_live_nofc() {
   need_real_run
   need_llm_key
   use_prom
+  check_live_settings
   mkdir -p logs
   bash baselines/switch.sh native
   printf '\n' | "$PY" -m selfheal.experiments.run_campaign --mode live --method hybrid --tag _nofc --no-forecast \
