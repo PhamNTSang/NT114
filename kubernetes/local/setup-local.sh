@@ -5,6 +5,10 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 
 echo "=== 1. Tao cum kind ==="
 kind get clusters | grep -q '^selfheal$' || kind create cluster --config "$ROOT/kubernetes/local/kind-config.yaml"
+# 04/12: cum kind da co thi 'kind create' khong chay nen context KHONG tu doi -> helm/kubectl ben duoi di vao
+# context dang chon (vd kltn-eks: cum da xoa -> "cluster unreachable"; neu EKS con song se cai nham len EKS)
+kubectl config use-context kind-selfheal
+[ "$(kubectl config current-context)" = "kind-selfheal" ] || { echo "LOI: context khong phai kind-selfheal" >&2; exit 1; }
 
 echo "=== 2. Helm repos ==="
 helm repo add ingress-nginx https://kubernetes.github.io/ingress-nginx
