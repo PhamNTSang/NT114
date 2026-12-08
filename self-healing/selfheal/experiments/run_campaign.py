@@ -49,13 +49,13 @@ def main(a) -> None:
     if a.mode == "sim":
        
         env = SimK8sEnv(params=SimParams.load(a.params), use_llm=not a.no_llm,
-                        use_forecast=not a.no_forecast, base_replicas=1)
+                        use_forecast=not a.no_forecast, base_replicas=1, end_on_cascade=False)
     else:
         from ..envs.live_env import build_live_env
         print(f">>> Can che do cum: bash baselines/switch.sh {LIVE_SETUP[a.method]}")
         input("Nhan Enter khi da chuyen xong...")
         env = build_live_env(llm=a.method in ("rl", "hybrid"), scenarios=scenarios,
-                             use_forecast_detection=not a.no_forecast)
+                             use_forecast_detection=not a.no_forecast, end_on_cascade=False)
 
     writer, f, skipped = None, out.open("a", newline="", encoding="utf-8"), 0
     for rep in range(a.reps):

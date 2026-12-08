@@ -67,3 +67,14 @@ def test_forecast_segments_split_on_time_gaps():
     ts = np.r_[np.arange(0, 45, 15), np.arange(5000, 5060, 15), np.arange(9000, 9030, 15)].astype(float)
     assert forecast_segments(ts) == [(0, 3), (3, 7), (7, 9)]
     assert forecast_segments(np.arange(0, 150, 15.0)) == [(0, 10)]
+
+
+def test_rsr_strict_excludes_episodes_that_cascaded():
+    from selfheal.experiments.analyze import summary
+    rows = _rows("native", "", 200, n=4)
+    for r, casc, rec in zip(rows, [True, True, False, False], [True, False, True, False]):
+        r["cascade"], r["recovered"] = casc, rec
+    df = pd.DataFrame(rows)
+    df["variant"] = df.method + df.tag
+    s = summary(df).loc[("sim", "native")]
+    assert s["RSR"] == 0.5 and s["RSR_strict"] == 0.25 and s["Cascade"] == 0.5

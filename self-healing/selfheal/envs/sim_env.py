@@ -20,8 +20,12 @@ class SimK8sEnv(gym.Env):
     def __init__(self, params: SimParams | None = None, scenarios=(1, 2, 3, 4, 5, 6, 7),
                  use_llm: bool = True, use_forecast: bool = True,
                  weights: RewardWeights = RewardWeights(), settings=SETTINGS,
-                 base_replicas: int | None = None):
+                 base_replicas: int | None = None, end_on_cascade: bool = True):
         super().__init__()
+        # 08/12: end_on_cascade=False khi danh gia (run_campaign): loi day chuyen chi GHI NHAN, episode
+        # chay tiep toi khi hoi phuc/het 300 s -> native/HPA/KEDA khong bi cat o phut thu 2.
+        # Huan luyen/fine-tune giu True (phat + ket thuc som nhu de cuong).
+        self.end_on_cascade = end_on_cascade
         self.base_replicas = base_replicas
         self.base_params = params or SimParams()
         self.scenarios = list(scenarios)
@@ -163,12 +167,13 @@ class SimK8sEnv(gym.Env):
                                             proposed=a, executed=executed)
         self.high_err_steps = self.high_err_steps + 1 if m["err_rate"] > 0.5 else 0
         cascade = self.high_err_steps >= 8
-        self.tracker.cascade = cascade
+        self.tracker.cascade = self.tracker.cascade or cascade      # da tung xay ra thi giu co
         reward = compute_reward(sla=sla, recovered_now=recovered_now,
                                 t_recover_s=self.tracker.t_recover_s or 0.0,
                                 extra_replicas=v2.replicas - self.svc.base,
                                 unsafe=unsafe or cascade, t_max_s=self.s.t_max_sec, w=self.w)
-        terminated = cascade or (self.tracker.recovered and self.tracker.steps >= self.min_steps)
+        terminated = ((cascade and self.end_on_cascade)
+                      or (self.tracker.recovered and self.tracker.steps >= self.min_steps))
         truncated = (not terminated) and self.tracker.truncated
         obs = self._observe()
         info = {"executed": int(executed), "blocked": unsafe, "sla": sla,

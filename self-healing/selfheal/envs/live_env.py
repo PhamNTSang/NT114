@@ -48,8 +48,11 @@ class LiveK8sEnv(gym.Env):
     def __init__(self, injector: ChaosInjector, builder: ObservationBuilder, executor: ActionExecutor,
                  rca_client=None, scenarios=(1, 2, 3, 4, 5, 7), settings=SETTINGS,
                  weights: RewardWeights = RewardWeights(), use_forecast_detection: bool = True,
-                 store: ExperienceStore | None = None, recorder: TimeseriesRecorder | None = None):
+                 store: ExperienceStore | None = None, recorder: TimeseriesRecorder | None = None,
+                 end_on_cascade: bool = True):
         super().__init__()
+        # 08/12: False khi danh gia (run_campaign) - xem SimK8sEnv; fine-tune/thu thap giu True
+        self.end_on_cascade = end_on_cascade
         self.injector, self.builder, self.executor = injector, builder, executor
         self.k8s: K8sState = builder.k8s
         self.rca_client, self.scenarios, self.s, self.w = rca_client, list(scenarios), settings, weights
@@ -289,12 +292,12 @@ class LiveK8sEnv(gym.Env):
                                             proposed=a, executed=executed)
         self.high_err_steps = self.high_err_steps + 1 if raw["err_rate"] > 0.5 else 0
         cascade = self.high_err_steps >= 8
-        self.tracker.cascade = cascade
+        self.tracker.cascade = self.tracker.cascade or cascade      # da tung xay ra thi giu co
         reward = compute_reward(sla=sla, recovered_now=recovered_now,
                                 t_recover_s=self.tracker.t_recover_s or 0.0,
                                 extra_replicas=v2.replicas - self.tracker.base_replicas,
                                 unsafe=unsafe or cascade, t_max_s=self.s.t_max_sec, w=self.w)
-        terminated = (cascade or not self.detected
+        terminated = ((cascade and self.end_on_cascade) or not self.detected
                       or (self.tracker.recovered and self.tracker.steps >= self.min_steps))
         truncated = (not terminated) and (self.tracker.truncated or self._window_over())
         done = terminated or truncated
@@ -319,7 +322,8 @@ class LiveK8sEnv(gym.Env):
                                                   self.obs_times, self.t_detect, self.s.t_max_sec))}
             if self.store:
                 # khong phat hien = khong co su co -> khong dung lam bai mau thanh cong cho BC
-                self.store.finish(success=self.tracker.recovered and self.detected,
+                # tung loi day chuyen (chi xay ra khi end_on_cascade=False) cung khong tinh la bai mau tot
+                self.store.finish(success=self.tracker.recovered and self.detected and not self.tracker.cascade,
                                   **info["episode_metrics"])
             self.injector.cleanup_all()
         return obs, float(reward), terminated, truncated, info

@@ -21,6 +21,15 @@ def summary(df: pd.DataFrame) -> pd.DataFrame:
     agg = {"MTTR_mean": ("mttr_s", "mean"), "MTTR_std": ("mttr_s", "std"), "SCR": ("scr", "mean"),
            "RC": ("rc_replica_s", "mean"), "RSR": ("recovered", "mean"), "AE": ("ae", "mean"),
            "SVR": ("svr", "mean"), "N": ("scenario", "size")}
+    if "cascade" in df:
+        # 08/12: danh gia khong con cat episode khi loi day chuyen (end_on_cascade=False) ->
+        # RSR = hoi phuc trong 300 s; RSR_strict = dung dinh nghia de cuong (hoi phuc VA khong tung
+        # loi day chuyen); Cascade = ti le episode tung co >= 2 phut loi > 50%
+        casc = df["cascade"].astype(str).str.lower().eq("true")
+        df = df.assign(cascade_f=casc.astype(float),
+                       rsr_strict=(df["recovered"].astype(str).str.lower().eq("true") & ~casc).astype(float))
+        agg["RSR_strict"] = ("rsr_strict", "mean")
+        agg["Cascade"] = ("cascade_f", "mean")
     if "ttd_s" in df:
         agg["TTD"] = ("ttd_s", "mean")
     if "rca_correct" in df:
