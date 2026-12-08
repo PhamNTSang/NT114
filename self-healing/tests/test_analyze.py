@@ -58,3 +58,12 @@ def test_ablation_tests_paired_with_full():
     assert nobc.p_value == 1.0 and nobc.diff_pct == 0          # giong het ban day du
     nollm = abl[(abl.variant == "_nollm") & (abl.metric == "mttr_s")].iloc[0]
     assert nollm.diff_pct > 0 and {"p_holm", "significant_0.05"} <= set(abl.columns)
+
+
+def test_forecast_segments_split_on_time_gaps():
+    # 06/12: tap kiem dinh LSTM = cac khoi tach roi; hinh khong duoc noi lien qua cho dut
+    import numpy as np
+    from selfheal.experiments.plots import forecast_segments
+    ts = np.r_[np.arange(0, 45, 15), np.arange(5000, 5060, 15), np.arange(9000, 9030, 15)].astype(float)
+    assert forecast_segments(ts) == [(0, 3), (3, 7), (7, 9)]
+    assert forecast_segments(np.arange(0, 150, 15.0)) == [(0, 10)]

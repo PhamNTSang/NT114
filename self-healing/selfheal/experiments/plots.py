@@ -224,17 +224,50 @@ def rca_confusion(path: str = "data/llm_eval.csv") -> None:
     save(fig, "rca_confusion")
 
 
-def forecast_plot(path: str = "models/forecaster/val_predictions.npz", n: int = 400) -> None:
+def forecast_segments(ts: np.ndarray, step: float = 15.0) -> list[tuple[int, int]]:
+    """Tap kiem dinh = cac khoi 1 gio tach roi (train_lstm: moi khoi thu 5). Tra ve [(dau, cuoi+1)] cua tung doan
+    lien tuc - cach nhau > 1,5 buoc la doan moi."""
+    cut = np.where(np.diff(ts) > 1.5 * step)[0] + 1
+    bounds = [0, *cut.tolist(), len(ts)]
+    return list(zip(bounds[:-1], bounds[1:]))
+
+
+def forecast_plot(path: str = "models/forecaster/val_predictions.npz", eks_csv: str = "data/forecast_eks.csv",
+                  gap: int = 25) -> None:
+    """06/12: truoc day noi lien 400 diem dau -> 3 doan 45 phut o 3 thoi diem (kind / EKS) thanh 1 duong, cu roi o
+    buoc 180 trong nhu su kien that. Nay ve tung doan rieng, co khoang trong + vach ngan + nhan nguon/thoi gian."""
     d = np.load(path)
-    fig, axes = plt.subplots(3, 1, figsize=(8, 5.4), sharex=True)
+    ts = d["ts"]
+    eks_start = float(pd.read_csv(eks_csv, index_col=0).index.min()) if Path(eks_csv).exists() else None
+    segs = forecast_segments(ts)
+    fig, axes = plt.subplots(3, 1, figsize=(9, 5.6), sharex=True)
     names = ["CPU tổng (tỉ lệ)", "P99 (ms)", "Error rate"]
-    for k, (ax, name) in enumerate(zip(axes, names)):
-        ax.plot(d["true"][:n, k], color=INK_2, linewidth=1.5, label="Thực tế")
-        ax.plot(d["pred"][:n, k], color="#2a78d6", linewidth=1.5, label="Dự báo +5 phút")
+    x0, starts = 0, []
+    for s, e in segs:
+        xs = np.arange(x0, x0 + (e - s))
+        for k, ax in enumerate(axes):
+            ax.plot(xs, d["true"][s:e, k], color=INK_2, linewidth=1.3, label="Thực tế" if s == 0 else None)
+            ax.plot(xs, d["pred"][s:e, k], color="#2a78d6", linewidth=1.5,
+                    label="Dự báo +5 phút" if s == 0 else None)
+        starts.append((x0, x0 + (e - s), ts[s], ts[e - 1]))
+        x0 += (e - s) + gap
+    tz = pd.Timestamp(0, unit="s", tz="UTC").tz_convert("Asia/Ho_Chi_Minh").tz
+    for i, (a, b, t0, t1) in enumerate(starts):
+        src = "" if eks_start is None else ("kind · " if t0 < eks_start else "EKS · ")
+        lab = (f"{src}{pd.Timestamp(t0, unit='s', tz='UTC').tz_convert(tz):%d/%m %H:%M}"
+               f"–{pd.Timestamp(t1, unit='s', tz='UTC').tz_convert(tz):%H:%M}")
+        axes[0].text((a + b) / 2, 1.04, lab, transform=axes[0].get_xaxis_transform(), ha="center", va="bottom",
+                     fontsize=8, color=INK)
+        if i:
+            for ax in axes:
+                ax.axvline(a - gap / 2, color=INK_2, lw=0.8, ls="--")
+    for ax, name in zip(axes, names):
         ax.set_ylabel(name, fontsize=8)
-    axes[0].legend(loc="upper right", ncol=2)
-    axes[-1].set_xlabel("Bước thời gian (15 giây)")
-    fig.suptitle("Dự báo LSTM so với thực tế (tập kiểm định)", color=INK)
+        ax.grid(axis="x", visible=False)
+    axes[-1].set_xticks([(a + b) / 2 for a, b, *_ in starts], [f"Đoạn {i + 1}" for i in range(len(starts))])
+    axes[-1].set_xlabel(f"Tập kiểm định: {len(segs)} đoạn tách rời, mỗi điểm cách nhau 15 giây")
+    axes[1].legend(loc="upper right", ncol=2, fontsize=8)
+    fig.suptitle("Dự báo LSTM +5 phút so với thực tế (tập kiểm định)", color=INK, y=1.0)
     save(fig, "forecast")
 
 

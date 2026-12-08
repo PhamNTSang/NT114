@@ -32,7 +32,7 @@ def _save(fig, name: str) -> None:
     print("  ", OUT / name)
 
 
-# ---------- 1. so do vong lap ----------
+#  1. so do vong lap
 def _box(ax, x, y, w, h, title, sub, color):
     ax.add_patch(FancyBboxPatch((x - w / 2, y - h / 2), w, h, boxstyle="round,pad=0.02,rounding_size=0.06",
                                 fc="white", ec=color, lw=2))
@@ -40,7 +40,7 @@ def _box(ax, x, y, w, h, title, sub, color):
     ax.text(x, y - 0.17, sub, ha="center", va="center", fontsize=8.5, color="#333333")
 
 
-def _arrow(ax, a, b, color=GREY, rad=0.0):
+def _arrow(ax, a, b, color="black", rad=0.0):   # 05/12: mui ten mau den (truoc la xam)
     ax.add_patch(FancyArrowPatch(a, b, arrowstyle="-|>", mutation_scale=14, lw=1.6, color=color,
                                  connectionstyle=f"arc3,rad={rad}"))
 
@@ -50,24 +50,31 @@ def loop_diagram() -> None:
     ax.set_xlim(0, 9); ax.set_ylim(0, 4.6); ax.axis("off")
     for x, y, t, s, c in [(1.2, 3.4, "1. Phát hiện", "P99/lỗi, anomaly,\npod lỗi, dự báo", BLUE),
                           (4.5, 3.4, "2. Chẩn đoán", "LLM đọc metric,\nlog, events → JSON", ORANGE),
-                          (7.8, 3.4, "3. Quyết định", "RL chọn 1 trong\n7 hành động", GREEN),
+                          # 05/12: HybridPolicy -> rule khi LLM tra "unknown" va do tin cay < 0,6
+                          (7.8, 3.4, "3. Quyết định", "RL chọn 1 / 7 hành động\n(rule nếu LLM không chắc)", GREEN),
                           (7.8, 1.0, "4. Hành động", "Mask + Shield →\ngọi Kubernetes API", RED),
-                          (4.5, 1.0, "5. Kiểm chứng", "đợi 15 s, đo lại;\nkhỏe 60 s → đóng", NAVY),
+                          # 05/12: dong khi khoe lien tuc 60 s HOAC het 300 s (tr.recovered or tr.truncated)
+                          (4.5, 1.0, "5. Kiểm chứng", "khỏe 60 s hoặc\nhết 300 s → đóng", NAVY),
                           (1.2, 1.0, "6. Học", "lưu trải nghiệm\ncho fine-tune", GREY)]:
         _box(ax, x, y, 2.3, 1.0, t, s, c)
     for a, b in [((2.4, 3.4), (3.3, 3.4)), ((5.7, 3.4), (6.6, 3.4)), ((7.8, 2.85), (7.8, 1.55)),
                  ((6.6, 1.0), (5.7, 1.0)), ((3.3, 1.0), (2.4, 1.0)), ((1.2, 1.55), (1.2, 2.85))]:
         _arrow(ax, a, b)
+    # nhan tren mui ten 1 -> 2: LLM chi duoc goi khi mo su co
+    ax.text(2.85, 3.47, "mở sự cố", ha="center", va="bottom", fontsize=8, color="black")
+    ax.text(2.85, 3.33, "LLM chẩn\nđoán 1 lần", ha="center", va="top", fontsize=8, color="black")
+    # 05/12: nhan tren mui ten 5 -> 6: luc dong su co LLM duoc goi lan 2 de viet giai thich gui Slack (explain())
+    ax.text(2.85, 1.07, "đóng sự cố", ha="center", va="bottom", fontsize=8, color="black")
+    ax.text(2.85, 0.93, "LLM viết\ngiải thích\n→ Slack", ha="center", va="top", fontsize=8, color="black")
+    # mui ten do 5 -> 3: chua khoe thi RL quyet dinh lai o buoc ke tiep
     _arrow(ax, (5.2, 1.55), (7.2, 2.85), color=RED, rad=-0.2)
-    ax.text(6.95, 2.05, "chưa khỏe →\nquyết định tiếp", ha="left", fontsize=8.5, color=RED)
+    ax.text(5.65, 2.2, "chưa khỏe →\nRL quyết định lại\nở bước 15 s kế tiếp", ha="right", va="bottom",
+            fontsize=8.5, color="black")
     ax.text(4.5, 4.35, "Vòng lặp của controller (mỗi bước 15 giây)", ha="center", fontsize=12, weight="bold",
             color=NAVY)
-    ax.text(3.4, 2.2, "LLM: gọi 1 lần khi mở sự cố\nRL: quyết định lại mỗi 15 s", ha="center", fontsize=9,
-            color="#555555", style="italic")
     _save(fig, "fig_loop.png")
 
-
-# ---------- 2. KB3 tren kind 28/11 ----------
+# 2. KB3 tren kind 28/11 
 def kb3_timeline() -> None:
     # P99 moi 30 s tu luc quay clip 1 (watch), cum kind da xoa nen chep lai; moc su kien: controller.log (gio VN)
     t0 = dt.datetime(2026, 11, 28, 10, 13, 30)
@@ -78,21 +85,26 @@ def kb3_timeline() -> None:
     ax.axhline(305, color=RED, ls="--", lw=1.4, label="SLO 305 ms (kind)")
     ax.set_yscale("log"); ax.set_ylim(15, 4000); ax.set_ylabel("ms (thang log)")
     ax.xaxis.set_major_formatter(mdates.DateFormatter("%H:%M"))
-    events = [("10:13:49", "Tiêm CPU stress", GREY), ("10:14:47", "Mở sự cố + LLM: cpu 0,86", ORANGE),
-              ("10:14:48", "SCALE_UP 1→2", GREEN), ("10:15:03", "RESOURCE_ADJUST", GREEN),
-              ("10:15:18", "TRAFFIC_SHIFT", GREEN), ("10:15:49", "Stress tự hết (120 s)", GREY),
-              ("10:16:05", "RESOURCE_ADJUST", GREEN), ("10:16:20", "SCALE_DOWN 2→1", GREEN),
-              ("10:17:23", "Đóng sự cố", NAVY)]
-    for i, (hms, label, c) in enumerate(events):
-        x = dt.datetime(2026, 11, 28, *map(int, hms.split(":")))
-        ax.axvline(x, color=c, lw=0.9, alpha=0.7)
-        ax.text(x, 3300 / (1.55 ** (i % 5)), " " + label, fontsize=7.5, color=c, va="center")
-    ax.legend(loc="center right", fontsize=8, frameon=False)
+    # 05/12: to vung thoi gian loi dang chay - CPU stress tu het luc 10:15:49, TRUOC khi P99 ve duoi SLO (10:16:30)
+    def at(hms):
+        return dt.datetime(2026, 11, 28, *map(int, hms.split(":")))
+    ax.axvspan(at("10:13:49"), at("10:15:49"), color=GREY, alpha=0.15, zorder=0,
+               label="Lỗi CPU stress đang chạy (120 s)")
+    # (gio, nhan, mau, do cao chu): dat chu tranh duong P99 - tren 1000 ms hoac duoi 50 ms
+    events = [("10:13:49", "Tiêm CPU stress", GREY, 3300), ("10:14:47", "Mở sự cố + LLM: cpu 0,86", ORANGE, 2400),
+              ("10:14:48", "SCALE_UP 1→2", GREEN, 40), ("10:15:03", "RESOURCE_ADJUST", GREEN, 29),
+              ("10:15:18", "TRAFFIC_SHIFT", GREEN, 21), ("10:15:49", "Stress tự hết", GREY, 3300),
+              ("10:16:05", "RESOURCE_ADJUST", GREEN, 2400), ("10:16:20", "SCALE_DOWN 2→1", GREEN, 1700),
+              ("10:17:23", "Đóng sự cố (khỏe đủ 60 s)", NAVY, 1100)]
+    for hms, label, c, y in events:
+        ax.axvline(at(hms), color=c, lw=0.9, alpha=0.7)
+        ax.text(at(hms), y, " " + label, fontsize=7.5, color=c, va="center")
+    ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.13), ncol=3, fontsize=8, frameon=False)
     ax.set_title("Một sự cố thật: KB3 vào currencyservice trên kind, 28/11/2026 (clip 1)", fontsize=11, color=NAVY)
     _save(fig, "fig_kb3.png")
 
 
-# ---------- 3. bao dong gia EKS dot 2 ----------
+# 3. bao dong gia EKS dot 2 
 def eks2_false_positives(root: str = "data/eks2_fp/data/llm") -> None:
     files = glob.glob(f"{root}/ctrl-*.json")
     if not files:
@@ -133,7 +145,7 @@ def eks2_false_positives(root: str = "data/eks2_fp/data/llm") -> None:
     _save(fig, "eks2_fp.png")
 
 
-# ---------- 4. tung su co fine-tune EKS dot 2 (ca lan chay dau bi dung) ----------
+#  4. tung su co fine-tune EKS dot 2 (ca lan chay dau bi dung) 
 def eks2_episodes(root: str = "data/experience", ts_path: str = "data/live/timeseries.csv") -> pd.DataFrame:
     rows = [json.loads(str(np.load(f, allow_pickle=False)["meta"])) for f in glob.glob(f"{root}/*.npz")]
     d = pd.DataFrame([m for m in rows if m.get("phase") == "finetune" and m.get("detected", True)])
@@ -185,7 +197,7 @@ def eks2_incidents() -> None:
     _save(fig, "eks2_incidents.png")
 
 
-# ---------- 5. phien ban + muc thay doi quyet dinh ----------
+#  5. phien ban + muc thay doi quyet dinh 
 def eks2_versions(registry_path: str = "models/registry.json", root: str = "data/experience") -> None:
     reg = json.loads(Path(registry_path).read_text())
     vers = [v["version"] for v in reg["versions"]]
