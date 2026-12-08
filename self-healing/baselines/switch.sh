@@ -28,6 +28,19 @@ case $MODE in
       echo "LOI: chua cai KEDA (helm install keda kedacore/keda -n keda --create-namespace)" >&2; exit 1
     fi
     for s in $SVCS; do
+      # 03/12: trigger luong request CHI cho frontend - selfheal:ingress_rps:1m la luong request vao frontend va
+      # nguong 25 req/s/pod duoc hieu chinh cho frontend (khop Sim: KEDA chi scale dich vu dich theo RPS). Truoc day
+      # moi dich vu cung dung RPS cua ingress -> KB6 tren kind: ca 10 dich vu len 3-5 replica, 11 pod Pending.
+      # Cac dich vu khac chi theo CPU (nhu HPA).
+      RPS_TRIGGER=""
+      if [ "$s" = "frontend" ]; then
+        RPS_TRIGGER="
+    - type: prometheus
+      metadata:
+        serverAddress: $PROM
+        query: selfheal:ingress_rps:1m
+        threshold: \"$KEDA_RPS\""
+      fi
       cat <<EOF | kubectl apply -f -
 apiVersion: keda.sh/v1alpha1
 kind: ScaledObject
@@ -41,12 +54,7 @@ spec:
   triggers:
     - type: cpu
       metricType: Utilization
-      metadata: { value: "70" }
-    - type: prometheus
-      metadata:
-        serverAddress: $PROM
-        query: selfheal:ingress_rps:1m
-        threshold: "$KEDA_RPS"
+      metadata: { value: "70" }$RPS_TRIGGER
 EOF
     done
     kubectl -n $NS get scaledobject;;

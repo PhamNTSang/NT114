@@ -122,6 +122,9 @@ def main() -> None:
         abl.to_csv(out / "ablation_significance.csv", index=False)
     if not fttd.empty:
         fttd.to_csv(out / "forecast_ttd.csv", index=False)
+    elif (out / "forecast_ttd.csv").exists():
+        # 03/12: chay thu kind de lai file cu sau khi da don live_*.csv -> xoa de khong lan vao ket qua dot 3
+        (out / "forecast_ttd.csv").unlink()
     (out / "summary.tex").write_text(s.to_latex(float_format="%.2f"), encoding="utf-8")
     print(s, "\n\n", sc, "\n\n", sig, "\n\n", abl, "\n\n", fttd, sep="")
 

@@ -41,3 +41,14 @@ def test_keda_threshold_matches_workload_and_switch_sh():
     from selfheal.policies.baselines import KEDA_RPS_PER_POD
     sh = Path(__file__).resolve().parents[1] / "baselines" / "switch.sh"
     assert float(re.search(r"^KEDA_RPS=(\d+)", sh.read_text(), re.M).group(1)) == KEDA_RPS_PER_POD
+
+
+def test_keda_rps_trigger_only_on_frontend():
+    # 03/12 kind: moi dich vu dung RPS cua ingress -> KB6 lam ca 10 dich vu len 3-5 replica (11 pod Pending).
+    # Luong request cua ingress chi la luong vao frontend va nguong 25 duoc hieu chinh cho frontend.
+    import re
+    from pathlib import Path
+    sh = (Path(__file__).resolve().parents[1] / "baselines" / "switch.sh").read_text()
+    keda = sh[sh.index("keda)"):sh.index("agent)")]
+    assert re.search(r'if \[ "\$s" = "frontend" \]; then\s+RPS_TRIGGER=', keda)
+    assert keda.count("type: prometheus") == 1 and "$RPS_TRIGGER" in keda
